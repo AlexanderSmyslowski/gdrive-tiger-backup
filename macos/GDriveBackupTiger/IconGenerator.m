@@ -1,55 +1,14 @@
 #import <Cocoa/Cocoa.h>
 
+#import "IconArtwork.h"
+
 static NSImage *CreateIcon(CGFloat size) {
     NSImage *image = [[NSImage alloc] initWithSize:NSMakeSize(size, size)];
     [image lockFocus];
-
-    CGFloat scale = size / 128.0;
     NSAffineTransform *transform = [NSAffineTransform transform];
-    [transform scaleBy:scale];
+    [transform scaleBy:size / 128.0];
     [transform concat];
-
-    NSRect bounds = NSMakeRect(0, 0, 128, 128);
-    NSBezierPath *base = [NSBezierPath bezierPathWithRoundedRect:NSInsetRect(bounds, 8, 8) xRadius:24 yRadius:24];
-    NSGradient *baseGradient = [[NSGradient alloc] initWithColors:@[
-        [NSColor colorWithCalibratedRed:0.62 green:0.88 blue:1.0 alpha:1.0],
-        [NSColor colorWithCalibratedRed:0.06 green:0.33 blue:0.83 alpha:1.0]
-    ]];
-    [baseGradient drawInBezierPath:base angle:-90];
-
-    [[NSColor colorWithCalibratedWhite:1.0 alpha:0.28] setFill];
-    for (CGFloat y = 20; y < 112; y += 7) {
-        NSRectFill(NSMakeRect(14, y, 100, 1));
-    }
-
-    NSBezierPath *drive = [NSBezierPath bezierPathWithRoundedRect:NSMakeRect(25, 34, 78, 52) xRadius:12 yRadius:12];
-    NSGradient *driveGradient = [[NSGradient alloc] initWithColors:@[
-        [NSColor colorWithCalibratedWhite:0.98 alpha:1.0],
-        [NSColor colorWithCalibratedWhite:0.58 alpha:1.0]
-    ]];
-    [driveGradient drawInBezierPath:drive angle:-90];
-    [[NSColor colorWithCalibratedWhite:0.20 alpha:0.45] setStroke];
-    drive.lineWidth = 2;
-    [drive stroke];
-
-    NSBezierPath *slot = [NSBezierPath bezierPathWithRoundedRect:NSMakeRect(39, 62, 50, 9) xRadius:4 yRadius:4];
-    [[NSColor colorWithCalibratedRed:0.10 green:0.30 blue:0.58 alpha:0.86] setFill];
-    [slot fill];
-
-    NSBezierPath *light = [NSBezierPath bezierPathWithOvalInRect:NSMakeRect(82, 44, 10, 10)];
-    [[NSColor colorWithCalibratedRed:0.45 green:1.0 blue:0.30 alpha:1.0] setFill];
-    [light fill];
-
-    NSBezierPath *check = [NSBezierPath bezierPath];
-    [check moveToPoint:NSMakePoint(42, 44)];
-    [check lineToPoint:NSMakePoint(57, 28)];
-    [check lineToPoint:NSMakePoint(90, 76)];
-    [[NSColor colorWithCalibratedRed:1.0 green:0.93 blue:0.20 alpha:1.0] setStroke];
-    check.lineWidth = 9;
-    check.lineCapStyle = NSLineCapStyleRound;
-    check.lineJoinStyle = NSLineJoinStyleRound;
-    [check stroke];
-
+    GDTIconDrawModern();
     [image unlockFocus];
     return image;
 }
