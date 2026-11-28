@@ -30,7 +30,8 @@ menu_file() { printf '%s/.config/omarchy/extensions/omarchy-menu.jsonc' "$1"; }
 omarchy_parse() {
   grep -v '^[[:space:]]*//' "$1" | tr -d '\n' | sed -E 's/,[[:space:]]*([]}])/\1/g' | jq -e . 2>/dev/null
 }
-has_rows() { omarchy_parse "$1" | jq -e '."drive-backup" and ."drive-backup.run".action == "drive-backup run"' >/dev/null; }
+has_rows() { omarchy_parse "$1" | jq -e '."drive-backup" and ."drive-backup.run".action == "drive-backup run" and
+  ."drive-backup.panel".action == "omarchy-shell io.github.alexandersmyslowski.drive-backup toggle"' >/dev/null; }
 
 # 1. No extension file yet: it is created with the submenu.
 H="$WORK/home-new"; mkdir -p "$H/.config/omarchy"
