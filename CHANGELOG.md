@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Mac app: the appearance switch moved to Settings (⌘,), the View menu and the menu bar menu.
+
 ## v2.11.0 - 2026-11-28
 
 A second look for the Mac app, and Drive Backup for Linux and Omarchy.
