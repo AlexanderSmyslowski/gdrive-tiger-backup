@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Linux: every release now carries `drive-backup-linux-<version>.tar.gz` (listed in `SHA256SUMS.txt`) with just the Linux edition, so any Linux with systemd installs it without git: download, check, unpack, run `packaging/linux/install.sh`. Fixed the source install in `docs/linux.md`, which changed into a folder that does not exist.
 - The Linux edition is called **Drive Backup**: command `drive-backup`, folders `~/.config/drive-backup`, `~/.local/share/drive-backup` and `~/.local/state/drive-backup`, systemd units `drive-backup.service` and `drive-backup.timer`. It was never released under the old name, so nothing moves for existing users. The Mac app keeps its name.
 - Linux edition (preview, `docs/linux.md`): user-level installer, `drive-backup` command (`setup`, `run`, `check`, `status [--json]`, `waybar`, `log`), systemd service and hourly timer with catch-up, desktop notifications on the first failure and on recovery, and a Waybar module. Engine options `--status`, `--status-json` and `--waybar`. They name a local disk destination `disk` (the history keeps its internal name `apfs`). On Linux, log and lock now live in `~/.local/state/drive-backup`.
 - Fix (Linux): under bash 5, a helper subshell started by `run_with_timeout` ran the engine's exit handler, which published a stale result, wrote a second history entry and deleted the running backup's temporary directory. Cleanup and signal handling now run only in the engine process. macOS (bash 3.2) was not affected.
