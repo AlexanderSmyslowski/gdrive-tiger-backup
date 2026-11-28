@@ -31,10 +31,6 @@ static NSTimeInterval GDTCanonicalTimestamp(id value) {
     return [(NSString *)value isEqualToString:canonical] ? timestamp : 0;
 }
 
-static NSString *GDTSafeRetryProfileID(NSString *value) {
-    return GDTSafeNotificationProfileID(value);
-}
-
 static BOOL GDTIsRetryableNASReason(NSString *reason) {
     return [@[
         @"nas_mount_unavailable",
@@ -436,7 +432,7 @@ static NSDate *GDTWatchdogDateForNow(NSDate *now, NSCalendar *calendar) {
         return nil;
     }
 
-    NSString *profileID = GDTSafeRetryProfileID(config[@"GDRIVE_BACKUP_PROFILE_ID"]);
+    NSString *profileID = GDTSafeNotificationProfileID(config[@"GDRIVE_BACKUP_PROFILE_ID"]);
     NSString *origin = [NSString stringWithFormat:@"%.0f", startedAt];
     return @{
         @"identifier": [NSString stringWithFormat:@"%@.automatic-retry.%@", profileID, origin],

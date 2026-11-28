@@ -1,0 +1,36 @@
+# shellcheck shell=bash
+# makepkg reads the metadata and supplies srcdir and pkgdir.
+# shellcheck disable=SC2034,SC2154
+pkgname=drive-backup
+pkgver=2.10.0
+pkgrel=1
+pkgdesc='Read-only Google Drive backups to a mounted disk or network share'
+arch=('any')
+url='https://github.com/AlexanderSmyslowski/gdrive-tiger-backup'
+license=('MIT')
+depends=('bash' 'rclone' 'jq' 'util-linux' 'diffutils')
+optdepends=('libnotify: desktop notifications')
+source=("$url/releases/download/v$pkgver/drive-backup-linux-$pkgver.tar.gz")
+# Placeholder checksum: run update-pkgbuild.sh after the first Linux archive is released.
+sha256sums=('0000000000000000000000000000000000000000000000000000000000000000')
+
+package() {
+  cd "$srcdir/drive-backup-$pkgver" || return 1
+  local share="$pkgdir/usr/share/drive-backup"
+  local units="$pkgdir/usr/lib/systemd/user"
+  local docs="$pkgdir/usr/share/doc/drive-backup"
+
+  install -Dm755 packaging/linux/drive-backup "$pkgdir/usr/bin/drive-backup"
+  install -Dm755 bin/backup-google-drive.sh "$share/bin/backup-google-drive.sh"
+  install -Dm644 lib/platform-linux.sh "$share/lib/platform-linux.sh"
+  install -Dm644 packaging/agent-skill/drive-backup-google-setup/SKILL.md \
+    "$share/agent-skill/drive-backup-google-setup/SKILL.md"
+
+  install -Dm644 packaging/linux/drive-backup.service "$units/drive-backup.service"
+  # The original unit still points to the engine installed in the user's home.
+  sed -i 's|^ExecStart=.*|ExecStart=/usr/bin/drive-backup run|' "$units/drive-backup.service"
+  install -Dm644 packaging/linux/drive-backup.timer "$units/drive-backup.timer"
+
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/drive-backup/LICENSE"
+  install -Dm644 -t "$docs" docs/linux.md PRIVACY.md packaging/linux/waybar-module.jsonc
+}

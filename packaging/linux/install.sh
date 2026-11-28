@@ -1,5 +1,5 @@
 #!/bin/bash
-# Installs the Linux edition of GDrive Backup Tiger for the current user,
+# Installs Drive Backup, the Linux edition of GDrive Tiger Backup, for the current user,
 # without root:
 #   ~/.local/share/drive-backup/{bin,lib}   engine and platform file
 #   ~/.local/bin/drive-backup               command
@@ -10,8 +10,8 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 SHARE_DIR="${DRIVE_BACKUP_SHARE_DIR:-$HOME/.local/share/drive-backup}"
-BIN_DIR="${GDRIVE_TIGER_BIN_DIR:-$HOME/.local/bin}"
-UNIT_DIR="${GDRIVE_TIGER_UNIT_DIR:-$HOME/.config/systemd/user}"
+BIN_DIR="${DRIVE_BACKUP_BIN_DIR:-$HOME/.local/bin}"
+UNIT_DIR="${DRIVE_BACKUP_UNIT_DIR:-$HOME/.config/systemd/user}"
 MIN_RCLONE="1.70.0"
 
 say() { printf '%s\n' "$*"; }

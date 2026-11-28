@@ -74,11 +74,11 @@ else
 fi
 
 if [[ "$show_setup" == *'NSMakeRect(26, 678, 270, 20)'* &&
-      "$source_contents" == *'NSMakeRect(18, 562, NSWidth(bounds) - 36, 106)'* &&
+      "$source_contents" == *'GDTDrawGroupBox(NSMakeRect(18, 562, width, 106))'* &&
       "$show_setup" == *'NSMakeRect(164, 608, 440, 24)'* &&
       "$show_setup" == *'NSMakeRect(164, 636, 440, 24)'* &&
       "$show_setup" == *'self.successNotificationCheckbox.title = T(self.language, @"notifyBackupSuccesses");'* &&
-      "$source_contents" == *'NSMakeRect(18, 76, NSWidth(bounds) - 36, 44)'* ]]; then
+      "$source_contents" == *'GDTDrawGroupBox(NSMakeRect(18, 76, width, 44))'* ]]; then
   printf '%s\n' 'ok - footer, schedule, and both notification preferences have separate rows below the setup sections'
 else
   printf '%s\n' 'not ok - the second notification preference can overlap setup controls'
