@@ -110,6 +110,34 @@ if command -v flock >/dev/null 2>&1; then
   held_state="$(status_of)"
   kill "$holder" 2>/dev/null; wait "$holder" 2>/dev/null
 fi
+progress_free=""
+progress_held=""
+progress_waybar=""
+plock="$WORK/progress.lock"
+: >"$plock"
+printf 'protocol=1\nlabel=Shared Drive\nphase=3/3\npercent=37\ndetail=29 GiB / 81 GiB\nupdated_at=%s\n' "$now" >"$WORK/current-progress.status"
+progress_free="$(env HOME="$WORK/home" GDRIVE_BACKUP_CONFIG=/dev/null GDRIVE_BACKUP_SUMMARY_STATE_FILE="$left" \
+  GDRIVE_BACKUP_HISTORY_FILE="$WORK/none.tsv" GDRIVE_BACKUP_LOG="$WORK/backup.log" \
+  GDRIVE_BACKUP_LOCK="$plock" /bin/bash "$ENGINE" --status-json | jq -c '.progress')"
+if command -v flock >/dev/null 2>&1; then
+  flock "$plock" sleep 20 &
+  holder=$!
+  for _ in 1 2 3 4 5 6 7 8 9 10; do flock -n "$plock" true 2>/dev/null || break; sleep 0.2; done
+  progress_held="$(env HOME="$WORK/home" GDRIVE_BACKUP_CONFIG=/dev/null GDRIVE_BACKUP_SUMMARY_STATE_FILE="$left" \
+    GDRIVE_BACKUP_HISTORY_FILE="$WORK/none.tsv" GDRIVE_BACKUP_LOG="$WORK/backup.log" \
+    GDRIVE_BACKUP_LOCK="$plock" /bin/bash "$ENGINE" --status-json | jq -c '[.progress.area, .progress.phase, .progress.percent]')"
+  progress_waybar="$(env HOME="$WORK/home" GDRIVE_BACKUP_CONFIG=/dev/null GDRIVE_BACKUP_SUMMARY_STATE_FILE="$left" \
+    GDRIVE_BACKUP_HISTORY_FILE="$WORK/none.tsv" GDRIVE_BACKUP_LOG="$WORK/backup.log" \
+    GDRIVE_BACKUP_LOCK="$plock" /bin/bash "$ENGINE" --waybar | jq -r '.text')"
+  kill "$holder" 2>/dev/null; wait "$holder" 2>/dev/null
+fi
+if [[ "$progress_free" == "null" && ( -z "$progress_held" ||
+      ( "$progress_held" == '["Shared Drive","3/3",37]' && "$progress_waybar" == "↻ 37%" ) ) ]]; then
+  pass "live progress appears only while a backup holds the run lock"
+else
+  fail "progress: free=$progress_free held=$progress_held waybar=$progress_waybar"
+fi
+
 if [[ "$free_state" == "interrupted interrupted" && ( -z "$held_state" || "$held_state" == "running running" ) ]]; then
   pass "a running summary without a lock holder reads as interrupted; with one it stays running"
 else
