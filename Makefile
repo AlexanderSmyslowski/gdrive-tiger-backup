@@ -381,3 +381,15 @@ test-engine-portable:
 	bash tests/linux-connect-test.sh
 	bash tests/linux-omarchy-menu-test.sh
 	bash tests/linux-archive-test.sh
+
+# Offscreen PNGs of the main windows in both looks, for review. Not part of
+# `make test`: the pictures depend on the macOS version, fonts and accent.
+SNAPSHOT_DIR ?= build/appearance-snapshots
+.PHONY: appearance-snapshots
+appearance-snapshots:
+	@set -e; SNAPSHOT_BIN="$$(/usr/bin/mktemp "$${TMPDIR:-/tmp}/gdrive-appearance-snapshots.XXXXXX")"; \
+		clang $(OBJC_FLAGS) -framework Cocoa $(USER_NOTIFICATIONS_FRAMEWORK) -I macos/GDriveBackupTiger \
+			tests/appearance-snapshots.m $(filter-out macos/GDriveBackupTiger/main.m,$(APP_SOURCES)) \
+			-o "$$SNAPSHOT_BIN"; \
+		RESULT=0; "$$SNAPSHOT_BIN" "$(SNAPSHOT_DIR)" || RESULT=$$?; \
+		./scripts/trash-path.sh "$$SNAPSHOT_BIN"; exit "$$RESULT"
