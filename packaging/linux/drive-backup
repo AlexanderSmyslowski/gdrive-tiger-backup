@@ -262,7 +262,7 @@ omarchy_menu_rows() {
   cat <<'EOF'
   // Added by "drive-backup omarchy-menu"; delete these lines to remove the submenu.
   "drive-backup": {"icon":"󰅠","label":"Drive Backup","description":"Google Drive backup"},
-  "drive-backup.panel": {"icon":"󰅠","label":"Show Status","when":"[[ -d ~/.config/omarchy/plugins/drive-backup ]]","action":"omarchy-shell drive-backup toggle"},
+  "drive-backup.panel": {"icon":"󰅠","label":"Show Status","when":"[[ -d ~/.config/omarchy/plugins/io.github.alexandersmyslowski.drive-backup ]]","action":"omarchy-shell io.github.alexandersmyslowski.drive-backup toggle"},
   "drive-backup.run": {"icon":"󰅧","label":"Back Up Now","action":"drive-backup run"},
   "drive-backup.check": {"icon":"󰈞","label":"Dry Run","action":"omarchy-launch-floating-terminal-with-presentation drive-backup check"},
   "drive-backup.log": {"icon":"󰦪","label":"Show Log","action":"omarchy-launch-floating-terminal-with-presentation drive-backup log"},
