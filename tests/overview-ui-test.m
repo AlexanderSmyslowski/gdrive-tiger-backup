@@ -208,7 +208,7 @@ int main(void) {
             CGFloat collapsed = [historyView historyHeight];
             Assert(!historyView.historyCaptionLabel.hidden && collapsed == 30.0 + 2 * 40.0 &&
                    fabs(NSMinY(historyView.backupButton.frame) - buttonTop - collapsed) < 0.5 &&
-                   fabs(NSHeight(historyView.frame) - 520.0 - collapsed) < 0.5,
+                   fabs(NSHeight(historyView.frame) - GDTOverviewIdleHeight - collapsed) < 0.5,
                    @"collapsed history rows push the run controls down and grow the overview");
             [historyView toggleHistoryRowAtIndex:0];
             Assert([historyView historyHeight] == collapsed + 2 * 17.0 + 6.0 &&
@@ -220,6 +220,35 @@ int main(void) {
             Assert(historyView.historyCaptionLabel.hidden && historyView.historyLabels.count == 0 &&
                    fabs(NSMinY(historyView.backupButton.frame) - buttonTop) < 0.5,
                    @"without history the overview keeps its compact layout");
+
+            // A running backup grows the status card once; progress updates
+            // do not move anything, and the idle overview is compact again.
+            CGFloat idleHeight = NSHeight(historyView.frame);
+            CGFloat idleScheduleTop = NSMinY(historyView.nextRunValueLabel.frame);
+            historyView.status = @"running";
+            historyView.progressPercent = 10;
+            historyView.progressVisible = YES;
+            CGFloat runningButtonTop = NSMinY(historyView.backupButton.frame);
+            CGFloat runningHeight = NSHeight(historyView.frame);
+            historyView.progressPercent = 55;
+            BOOL steadyWhileRunning = fabs(NSMinY(historyView.backupButton.frame) - runningButtonTop) < 0.5 &&
+                fabs(NSHeight(historyView.frame) - runningHeight) < 0.5;
+            Assert(historyView.progressExpanded && steadyWhileRunning &&
+                   fabs(runningHeight - idleHeight - GDTOverviewProgressHeight) < 0.5 &&
+                   fabs(runningButtonTop - buttonTop - GDTOverviewProgressHeight) < 0.5 &&
+                   fabs(NSMinY(historyView.nextRunValueLabel.frame) - idleScheduleTop -
+                        GDTOverviewProgressHeight) < 0.5 &&
+                   NSMaxY(historyView.progressDetailLabel.frame) < NSMinY(historyView.nextRunValueLabel.frame),
+                   @"a running backup expands the status card once and moves the rows below it");
+            historyView.status = @"success";
+            Assert(!historyView.progressExpanded &&
+                   fabs(NSHeight(historyView.frame) - idleHeight) < 0.5 &&
+                   fabs(NSMinY(historyView.backupButton.frame) - buttonTop) < 0.5,
+                   @"the idle overview returns to its compact status card");
+            CGFloat pairLeft = NSMinX(historyView.settingsButton.frame);
+            CGFloat pairRight = NSMaxX(historyView.restoreButton.frame);
+            Assert(fabs((pairLeft + pairRight) / 2.0 - NSWidth(historyView.bounds) / 2.0) <= 1.0,
+                   @"setup and restore buttons are centered as a pair");
         }
 
         NSArray<NSTextField *> *valueLabels = @[
