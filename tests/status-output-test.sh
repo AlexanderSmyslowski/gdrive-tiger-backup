@@ -90,6 +90,32 @@ else
   fail "stale/empty: $stale / $empty"
 fi
 
+# A summary left at "running" by a power loss reads as interrupted, unless a
+# backup really holds the run lock.
+left="$WORK/left.status"
+printf 'protocol=1\nstatus=running\nstarted_at=%s\n' "$((now - 600))" >"$left"
+lock="$WORK/run.lock"
+: >"$lock"
+status_of() {
+  env HOME="$WORK/home" GDRIVE_BACKUP_CONFIG=/dev/null GDRIVE_BACKUP_SUMMARY_STATE_FILE="$left" \
+    GDRIVE_BACKUP_HISTORY_FILE="$WORK/none.tsv" GDRIVE_BACKUP_LOG="$WORK/backup.log" \
+    GDRIVE_BACKUP_LOCK="$lock" /bin/bash "$ENGINE" --status-json | jq -r '.status + " " + .last_run.status'
+}
+free_state="$(status_of)"
+held_state=""
+if command -v flock >/dev/null 2>&1; then
+  flock "$lock" sleep 20 &
+  holder=$!
+  for _ in 1 2 3 4 5 6 7 8 9 10; do flock -n "$lock" true 2>/dev/null || break; sleep 0.2; done
+  held_state="$(status_of)"
+  kill "$holder" 2>/dev/null; wait "$holder" 2>/dev/null
+fi
+if [[ "$free_state" == "interrupted interrupted" && ( -z "$held_state" || "$held_state" == "running running" ) ]]; then
+  pass "a running summary without a lock holder reads as interrupted; with one it stays running"
+else
+  fail "left running: free=$free_state held=$held_state"
+fi
+
 if (( failures > 0 )); then
   printf '%d status output test(s) failed.\n' "$failures"
   exit 1

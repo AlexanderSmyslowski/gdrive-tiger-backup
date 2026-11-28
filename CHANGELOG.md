@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Status: a summary left at "running" by a power loss or a killed machine now reads as `interrupted` when no backup holds the run lock, instead of showing a running backup forever (seen after a VM was switched off mid-backup).
+- Free space at the destination is the smaller of the backup folder's and the mount point's figure. A CIFS mount of a WD My Cloud reported the whole share as free for the backup folder (937 instead of 468 GB), so a nearly full NAS would have been noticed too late.
 - Mac app: choose how the app looks under **Appearance** in the setup window. **Modern** (the new default) looks like current macOS: system font, cards, the accent color, and it follows Light and Dark mode. **Tiger (2005)** recreates Mac OS X 10.4 with Lucida Grande, pinstripes, glossy blue buttons and a striped progress bar, always light, with its own Dock icon. A change applies at once to every open window, without losing unsaved setup input. The app icon was redrawn in the current macOS format. Everything is drawn in code; backups work exactly as before.
 - Linux: added Arch / Omarchy packaging for Drive Backup and a script to refresh it from a GitHub release before publishing to the AUR.
 - Removed code nothing used: the Mac app's old hand-drawn labels, progress bar and buttons (replaced by native controls long ago), an unused quit path, version checks for macOS 12 that are always true since macOS 13 is required, and the finished planning documents under `docs/superpowers` with the test that checked one of them. No change in behavior.
