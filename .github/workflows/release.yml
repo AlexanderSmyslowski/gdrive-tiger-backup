@@ -52,14 +52,22 @@ jobs:
           packaging/verify-pkg.sh --expect-unsigned "$pkg_path"
           printf 'path=%s\n' "$pkg_path" >>"$GITHUB_OUTPUT"
 
+      - name: Build Linux archive
+        id: linux
+        run: |
+          archive_path="$(packaging/linux/build-archive.sh "$GITHUB_REF_NAME")"
+          tar -tzf "$archive_path" | grep -qx "drive-backup-${GITHUB_REF_NAME#v}/packaging/linux/install.sh"
+          printf 'path=%s\n' "$archive_path" >>"$GITHUB_OUTPUT"
+
       - name: Create SHA-256 digest
         run: |
           pkg_path="${{ steps.package.outputs.path }}"
+          archive_path="${{ steps.linux.outputs.path }}"
           pkg_dir="$(dirname "$pkg_path")"
-          pkg_name="$(basename "$pkg_path")"
+          [[ "$(dirname "$archive_path")" == "$pkg_dir" ]]
           (
             cd "$pkg_dir"
-            shasum -a 256 "$pkg_name" >SHA256SUMS.txt
+            shasum -a 256 "$(basename "$pkg_path")" "$(basename "$archive_path")" >SHA256SUMS.txt
             shasum -a 256 -c SHA256SUMS.txt
           )
 
@@ -69,6 +77,7 @@ jobs:
           name: release-installer-${{ github.ref_name }}
           path: |
             ${{ steps.package.outputs.path }}
+            ${{ steps.linux.outputs.path }}
             dist/SHA256SUMS.txt
           if-no-files-found: error
 
@@ -80,10 +89,12 @@ jobs:
           scripts/changelog-release-notes.sh "$GITHUB_REF_NAME" >"$notes_path"
           printf '\n%s\n' \
             'The installer is currently unsigned. Verify the attached SHA-256 file and follow the macOS Gatekeeper instructions in README.md.' \
+            'Linux: drive-backup-linux-*.tar.gz is Drive Backup, the Linux edition; see docs/linux.md for installing it.' \
             >>"$notes_path"
           pkg_path="${{ steps.package.outputs.path }}"
           gh release create "$GITHUB_REF_NAME" \
             "$pkg_path" \
+            "${{ steps.linux.outputs.path }}" \
             "dist/SHA256SUMS.txt" \
             --verify-tag \
             --latest \

@@ -35,9 +35,26 @@ Debian / Ubuntu: `sudo apt install jq util-linux diffutils`, and rclone from
 
 ## Install
 
+From a release, on any Linux with systemd (releases after v2.10.0 carry
+`drive-backup-linux-<version>.tar.gz`; set `v` to the number of the
+[latest release](https://github.com/AlexanderSmyslowski/gdrive-tiger-backup/releases/latest)):
+
+```bash
+v=X.Y.Z
+base=https://github.com/AlexanderSmyslowski/gdrive-tiger-backup/releases/download/v$v
+curl -fLO "$base/drive-backup-linux-$v.tar.gz"
+curl -fLO "$base/SHA256SUMS.txt"
+sha256sum -c --ignore-missing SHA256SUMS.txt
+tar -xzf "drive-backup-linux-$v.tar.gz"
+"drive-backup-$v/packaging/linux/install.sh"
+drive-backup agent    # or by hand: drive-backup setup
+```
+
+Or from the source code:
+
 ```bash
 git clone https://github.com/AlexanderSmyslowski/gdrive-tiger-backup.git
-cd drive-backup
+cd gdrive-tiger-backup
 packaging/linux/install.sh
 drive-backup setup
 ```
