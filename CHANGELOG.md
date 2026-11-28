@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## v2.11.0 - 2026-11-28
+
+A second look for the Mac app, and Drive Backup for Linux and Omarchy.
 
 - Linux: `drive-backup status`, `status --json` and the Waybar module show the live progress of a running backup (area, step such as 3/3, percent and transferred amount), so the Omarchy plugin can show it too.
 - Status: a summary left at "running" by a power loss or a killed machine now reads as `interrupted` when no backup holds the run lock, instead of showing a running backup forever (seen after a VM was switched off mid-backup).
