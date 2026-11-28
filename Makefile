@@ -1,5 +1,6 @@
 APP_DIR := /Applications/GDrive Backup Tiger.app
 PROGRESS_SUPPORT_SOURCE := macos/GDriveBackupTiger/BackupProgressSupport.m
+APPEARANCE_SOURCE := macos/GDriveBackupTiger/AppearanceSupport.m
 APP_SOURCES := \
 	macos/GDriveBackupTiger/main.m \
 	macos/GDriveBackupTiger/ConfigSupport.m \
@@ -14,7 +15,8 @@ APP_SOURCES := \
 	macos/GDriveBackupTiger/DiagnosticsView.m \
 	macos/GDriveBackupTiger/UpdateSupport.m \
 	macos/GDriveBackupTiger/NetworkMountSupport.m \
-	macos/GDriveBackupTiger/Localization.m
+	macos/GDriveBackupTiger/Localization.m \
+	$(APPEARANCE_SOURCE)
 OBJC_FLAGS := -fobjc-arc -Wall -Wextra -Werror
 MACOS_DEPLOYMENT_TARGET ?= 13.0
 APP_ARCH_FLAGS ?= -arch arm64 -arch x86_64
@@ -118,7 +120,7 @@ test-native: test-test-application-support
 			macos/GDriveBackupTiger/RestoreSupport.m macos/GDriveBackupTiger/RestoreBrowserView.m \
 			macos/GDriveBackupTiger/DiagnosticsSupport.m macos/GDriveBackupTiger/DiagnosticsView.m \
 			macos/GDriveBackupTiger/UpdateSupport.m \
-			macos/GDriveBackupTiger/Localization.m -o "$$RUN_STATE_TEST_BIN"; \
+			macos/GDriveBackupTiger/Localization.m $(APPEARANCE_SOURCE) -o "$$RUN_STATE_TEST_BIN"; \
 		"$$RUN_STATE_TEST_BIN"; \
 		./scripts/trash-path.sh "$$RUN_STATE_TEST_BIN"
 	@set -e; ACCESSIBILITY_TEST_BIN="$$(/usr/bin/mktemp "$${TMPDIR:-/tmp}/gdrive-accessibility-test.XXXXXX")"; \
@@ -131,7 +133,7 @@ test-native: test-test-application-support
 			macos/GDriveBackupTiger/RestoreSupport.m macos/GDriveBackupTiger/RestoreBrowserView.m \
 			macos/GDriveBackupTiger/DiagnosticsSupport.m macos/GDriveBackupTiger/DiagnosticsView.m \
 			macos/GDriveBackupTiger/UpdateSupport.m \
-			macos/GDriveBackupTiger/Localization.m -o "$$ACCESSIBILITY_TEST_BIN"; \
+			macos/GDriveBackupTiger/Localization.m $(APPEARANCE_SOURCE) -o "$$ACCESSIBILITY_TEST_BIN"; \
 		"$$ACCESSIBILITY_TEST_BIN"; \
 		./scripts/trash-path.sh "$$ACCESSIBILITY_TEST_BIN"
 	@set -e; STATUS_SUPPORT_TEST_BIN="$$(/usr/bin/mktemp "$${TMPDIR:-/tmp}/gdrive-status-support-test.XXXXXX")"; \
@@ -174,7 +176,7 @@ test-native: test-test-application-support
 			macos/GDriveBackupTiger/SetupHealthSupport.m macos/GDriveBackupTiger/RestoreSupport.m \
 			macos/GDriveBackupTiger/RestoreBrowserView.m macos/GDriveBackupTiger/DiagnosticsSupport.m \
 			macos/GDriveBackupTiger/DiagnosticsView.m macos/GDriveBackupTiger/UpdateSupport.m \
-			macos/GDriveBackupTiger/Localization.m -o "$$NOTIFICATION_INTEGRATION_TEST_BIN"; \
+			macos/GDriveBackupTiger/Localization.m $(APPEARANCE_SOURCE) -o "$$NOTIFICATION_INTEGRATION_TEST_BIN"; \
 		"$$NOTIFICATION_INTEGRATION_TEST_BIN"; \
 		./scripts/trash-path.sh "$$NOTIFICATION_INTEGRATION_TEST_BIN"
 	@set -e; PROFILE_SUPPORT_TEST_BIN="$$(/usr/bin/mktemp "$${TMPDIR:-/tmp}/gdrive-profile-support-test.XXXXXX")"; \
@@ -204,7 +206,7 @@ test-native: test-test-application-support
 	@set -e; RESTORE_UI_TEST_BIN="$$(/usr/bin/mktemp "$${TMPDIR:-/tmp}/gdrive-restore-ui-test.XXXXXX")"; \
 		clang $(OBJC_FLAGS) -framework Cocoa $(USER_NOTIFICATIONS_FRAMEWORK) -I macos/GDriveBackupTiger \
 			tests/restore-ui-test.m macos/GDriveBackupTiger/RestoreBrowserView.m \
-			macos/GDriveBackupTiger/ConfigSupport.m macos/GDriveBackupTiger/Localization.m \
+			macos/GDriveBackupTiger/ConfigSupport.m macos/GDriveBackupTiger/Localization.m $(APPEARANCE_SOURCE) \
 			-o "$$RESTORE_UI_TEST_BIN"; \
 		"$$RESTORE_UI_TEST_BIN"; \
 		./scripts/trash-path.sh "$$RESTORE_UI_TEST_BIN"
@@ -223,7 +225,7 @@ test-native: test-test-application-support
 	@set -e; DIAGNOSTICS_UI_TEST_BIN="$$(/usr/bin/mktemp "$${TMPDIR:-/tmp}/gdrive-diagnostics-ui-test.XXXXXX")"; \
 		clang $(OBJC_FLAGS) -framework Cocoa $(USER_NOTIFICATIONS_FRAMEWORK) -I macos/GDriveBackupTiger \
 			tests/diagnostics-ui-test.m macos/GDriveBackupTiger/DiagnosticsView.m \
-			macos/GDriveBackupTiger/ConfigSupport.m macos/GDriveBackupTiger/Localization.m \
+			macos/GDriveBackupTiger/ConfigSupport.m macos/GDriveBackupTiger/Localization.m $(APPEARANCE_SOURCE) \
 			-o "$$DIAGNOSTICS_UI_TEST_BIN"; \
 		"$$DIAGNOSTICS_UI_TEST_BIN"; \
 		./scripts/trash-path.sh "$$DIAGNOSTICS_UI_TEST_BIN"
@@ -237,7 +239,7 @@ test-native: test-test-application-support
 			macos/GDriveBackupTiger/RestoreSupport.m macos/GDriveBackupTiger/RestoreBrowserView.m \
 			macos/GDriveBackupTiger/DiagnosticsSupport.m macos/GDriveBackupTiger/DiagnosticsView.m \
 			macos/GDriveBackupTiger/UpdateSupport.m \
-			macos/GDriveBackupTiger/Localization.m -o "$$DIAGNOSTICS_INTEGRATION_TEST_BIN"; \
+			macos/GDriveBackupTiger/Localization.m $(APPEARANCE_SOURCE) -o "$$DIAGNOSTICS_INTEGRATION_TEST_BIN"; \
 		"$$DIAGNOSTICS_INTEGRATION_TEST_BIN"; \
 		./scripts/trash-path.sh "$$DIAGNOSTICS_INTEGRATION_TEST_BIN"
 	@set -e; SETUP_HEALTH_UI_TEST_BIN="$$(/usr/bin/mktemp "$${TMPDIR:-/tmp}/gdrive-setup-health-ui-test.XXXXXX")"; \
@@ -250,7 +252,7 @@ test-native: test-test-application-support
 			macos/GDriveBackupTiger/RestoreSupport.m macos/GDriveBackupTiger/RestoreBrowserView.m \
 			macos/GDriveBackupTiger/DiagnosticsSupport.m macos/GDriveBackupTiger/DiagnosticsView.m \
 			macos/GDriveBackupTiger/UpdateSupport.m \
-			macos/GDriveBackupTiger/Localization.m -o "$$SETUP_HEALTH_UI_TEST_BIN"; \
+			macos/GDriveBackupTiger/Localization.m $(APPEARANCE_SOURCE) -o "$$SETUP_HEALTH_UI_TEST_BIN"; \
 		"$$SETUP_HEALTH_UI_TEST_BIN"; \
 		./scripts/trash-path.sh "$$SETUP_HEALTH_UI_TEST_BIN"
 	@set -e; OVERVIEW_UI_TEST_BIN="$$(/usr/bin/mktemp "$${TMPDIR:-/tmp}/gdrive-overview-ui-test.XXXXXX")"; \
@@ -263,7 +265,7 @@ test-native: test-test-application-support
 			macos/GDriveBackupTiger/RestoreSupport.m macos/GDriveBackupTiger/RestoreBrowserView.m \
 			macos/GDriveBackupTiger/DiagnosticsSupport.m macos/GDriveBackupTiger/DiagnosticsView.m \
 			macos/GDriveBackupTiger/UpdateSupport.m \
-			macos/GDriveBackupTiger/Localization.m \
+			macos/GDriveBackupTiger/Localization.m $(APPEARANCE_SOURCE) \
 			-o "$$OVERVIEW_UI_TEST_BIN"; \
 		"$$OVERVIEW_UI_TEST_BIN"; \
 		./scripts/trash-path.sh "$$OVERVIEW_UI_TEST_BIN"
@@ -277,7 +279,7 @@ test-native: test-test-application-support
 			macos/GDriveBackupTiger/RestoreSupport.m macos/GDriveBackupTiger/RestoreBrowserView.m \
 			macos/GDriveBackupTiger/DiagnosticsSupport.m macos/GDriveBackupTiger/DiagnosticsView.m \
 			macos/GDriveBackupTiger/UpdateSupport.m \
-			macos/GDriveBackupTiger/Localization.m \
+			macos/GDriveBackupTiger/Localization.m $(APPEARANCE_SOURCE) \
 			-o "$$SETUP_SAFETY_TEST_BIN"; \
 		"$$SETUP_SAFETY_TEST_BIN"; \
 		./scripts/trash-path.sh "$$SETUP_SAFETY_TEST_BIN"
@@ -291,7 +293,7 @@ test-native: test-test-application-support
 			macos/GDriveBackupTiger/RestoreSupport.m macos/GDriveBackupTiger/RestoreBrowserView.m \
 			macos/GDriveBackupTiger/DiagnosticsSupport.m macos/GDriveBackupTiger/DiagnosticsView.m \
 			macos/GDriveBackupTiger/UpdateSupport.m \
-			macos/GDriveBackupTiger/Localization.m \
+			macos/GDriveBackupTiger/Localization.m $(APPEARANCE_SOURCE) \
 			-o "$$MOUNT_TRIGGER_TEST_BIN"; \
 		"$$MOUNT_TRIGGER_TEST_BIN"; \
 		./scripts/trash-path.sh "$$MOUNT_TRIGGER_TEST_BIN"
@@ -304,7 +306,7 @@ test-native: test-test-application-support
 			macos/GDriveBackupTiger/SetupHealthSupport.m macos/GDriveBackupTiger/RestoreSupport.m \
 			macos/GDriveBackupTiger/RestoreBrowserView.m macos/GDriveBackupTiger/DiagnosticsSupport.m \
 			macos/GDriveBackupTiger/DiagnosticsView.m macos/GDriveBackupTiger/UpdateSupport.m \
-			macos/GDriveBackupTiger/Localization.m \
+			macos/GDriveBackupTiger/Localization.m $(APPEARANCE_SOURCE) \
 			-o "$$PROFILE_UI_TEST_BIN"; \
 		"$$PROFILE_UI_TEST_BIN"; \
 		./scripts/trash-path.sh "$$PROFILE_UI_TEST_BIN"
@@ -317,7 +319,7 @@ test-native: test-test-application-support
 			macos/GDriveBackupTiger/SetupHealthSupport.m macos/GDriveBackupTiger/RestoreSupport.m \
 			macos/GDriveBackupTiger/RestoreBrowserView.m macos/GDriveBackupTiger/DiagnosticsSupport.m \
 			macos/GDriveBackupTiger/DiagnosticsView.m macos/GDriveBackupTiger/UpdateSupport.m \
-			macos/GDriveBackupTiger/Localization.m -o "$$UPDATE_UI_TEST_BIN"; \
+			macos/GDriveBackupTiger/Localization.m $(APPEARANCE_SOURCE) -o "$$UPDATE_UI_TEST_BIN"; \
 		"$$UPDATE_UI_TEST_BIN"; \
 		./scripts/trash-path.sh "$$UPDATE_UI_TEST_BIN"
 	bash tests/trash-path-test.sh
