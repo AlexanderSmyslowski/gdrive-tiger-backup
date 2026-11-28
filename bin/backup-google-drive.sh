@@ -464,6 +464,19 @@ acquire_run_lock() {
     'open(my $fh, ">&=", 9) or exit 2; flock($fh, LOCK_EX | LOCK_NB) or exit 1; exit 0'
 }
 
+# Status only: is a backup holding the run lock right now? Opens the lock file
+# read-only and never creates it, so asking changes nothing.
+run_lock_is_held() {
+  [[ -f "$LOCK" && ! -L "$LOCK" ]] || return 1
+  if command -v flock >/dev/null 2>&1; then
+    ! flock -n "$LOCK" true 2>/dev/null
+    return
+  fi
+  # shellcheck disable=SC2016 # The single quotes hold Perl code, not shell.
+  ! "$PERL_BIN" -MFcntl=:flock -e \
+    'open(my $fh, "<", $ARGV[0]) or exit 2; flock($fh, LOCK_EX | LOCK_NB) or exit 1; exit 0' "$LOCK"
+}
+
 rotate_log_if_needed() {
   local limit_bytes="$1" size previous="${LOG}.1.gz"
 
@@ -2390,6 +2403,8 @@ append_run_history() {
 
 # Status document built from the last-run summary and the run history:
 #   status          success | failure | running | cancelled | interrupted | never
+#                   ("interrupted" also when the summary still says running but
+#                   no backup holds the run lock: power loss, a killed VM)
 #   last_run        {status, started_at, finished_at, target, reason, trigger}
 #   last_success_at epoch or null
 #   schedule, paused
@@ -2407,8 +2422,11 @@ status_document() {
   if [[ -f "$RUN_HISTORY_FILE" && ! -L "$RUN_HISTORY_FILE" ]]; then
     history_text="$(tail -n "$RUN_HISTORY_MAX_LINES" "$RUN_HISTORY_FILE")"
   fi
+  local lock_held=0
+  run_lock_is_held && lock_held=1
   jq -n --arg summary "$summary_text" --arg history "$history_text" \
-        --arg schedule "$SCHEDULE_MODE" --arg paused "${GDRIVE_BACKUP_PAUSED:-0}" '
+        --arg schedule "$SCHEDULE_MODE" --arg paused "${GDRIVE_BACKUP_PAUSED:-0}" \
+        --arg lock_held "$lock_held" '
     def num: if type == "string" and test("^[0-9]{1,12}$") then tonumber else null end;
     def target_name: if . == "apfs" then "disk" else . end;
     ($summary | split("\n") | map(capture("^(?<key>[a-z_]+)=(?<value>.*)$")?) | from_entries) as $s
@@ -2416,12 +2434,11 @@ status_document() {
         | map({finished: (.[1] | num), status: .[2], target: (.[3] | target_name), destination: .[4],
                device: (if length >= 9 and .[8] != "" then .[8] else null end)})
         | map(select(.finished != null))) as $runs
+    | (if $s.status == "running" and $lock_held != "1" then "interrupted" else $s.status end) as $run_status
     | {
-        status: (if ($s | length) == 0 then "never"
-                 elif $s.status == "running" then "running"
-                 else ($s.status // "never") end),
+        status: (if ($s | length) == 0 then "never" else ($run_status // "never") end),
         last_run: (if ($s | length) == 0 then null else {
-          status: $s.status, started_at: ($s.started_at | num), finished_at: ($s.finished_at | num),
+          status: $run_status, started_at: ($s.started_at | num), finished_at: ($s.finished_at | num),
           target: ($s.target | target_name), reason: $s.reason, trigger: $s.trigger } end),
         last_success_at: ($s.last_success_at | num),
         schedule: $schedule,
@@ -2590,12 +2607,21 @@ skip_quiet_catchup() {
   exit 0
 }
 
+# A network share can report a subfolder's free space wrongly: a CIFS mount of
+# a WD My Cloud gave the share's whole size as free for the backup folder,
+# while the mount point was right. The smaller of the two counts.
 check_destination_free_space() {
-  local probe="$DEST_ROOT" available_kb
+  local probe value available_kb=""
 
-  [[ -d "$probe" ]] || probe="$VOLUME"
-  available_kb="$(/bin/df -Pk "$probe" 2>/dev/null | /usr/bin/awk 'NR == 2 { print $4 }')"
-  [[ "$available_kb" =~ ^[0-9]+$ ]] || return 0
+  for probe in "$DEST_ROOT" "$VOLUME"; do
+    [[ -n "$probe" && -d "$probe" ]] || continue
+    value="$(/bin/df -Pk "$probe" 2>/dev/null | /usr/bin/awk 'NR == 2 { print $4 }')"
+    [[ "$value" =~ ^[0-9]+$ ]] || continue
+    if [[ -z "$available_kb" ]] || (( value < available_kb )); then
+      available_kb="$value"
+    fi
+  done
+  [[ -n "$available_kb" ]] || return 0
   log "Freier Speicher am Ziel: $((available_kb / 1048576)) GB"
   if (( MIN_FREE_MB > 0 && available_kb / 1024 < MIN_FREE_MB )); then
     RUN_STATE_REASON="destination_full"

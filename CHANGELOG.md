@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Status: a summary left at "running" by a power loss or a killed machine now reads as `interrupted` when no backup holds the run lock, instead of showing a running backup forever (seen after a VM was switched off mid-backup).
+- Free space at the destination is the smaller of the backup folder's and the mount point's figure. A CIFS mount of a WD My Cloud reported the whole share as free for the backup folder (937 instead of 468 GB), so a nearly full NAS would have been noticed too late.
 - The Linux edition is called **Drive Backup**: command `drive-backup`, folders `~/.config/drive-backup`, `~/.local/share/drive-backup` and `~/.local/state/drive-backup`, systemd units `drive-backup.service` and `drive-backup.timer`. It was never released under the old name, so nothing moves for existing users. The Mac app keeps its name.
 - Linux edition (preview, `docs/linux.md`): user-level installer, `drive-backup` command (`setup`, `run`, `check`, `status [--json]`, `waybar`, `log`), systemd service and hourly timer with catch-up, desktop notifications on the first failure and on recovery, and a Waybar module. Engine options `--status`, `--status-json` and `--waybar`. They name a local disk destination `disk` (the history keeps its internal name `apfs`). On Linux, log and lock now live in `~/.local/state/drive-backup`.
 - Fix (Linux): under bash 5, a helper subshell started by `run_with_timeout` ran the engine's exit handler, which published a stale result, wrote a second history entry and deleted the running backup's temporary directory. Cleanup and signal handling now run only in the engine process. macOS (bash 3.2) was not affected.
