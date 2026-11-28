@@ -104,10 +104,14 @@ The assistant's steps, if you prefer to do it by hand:
    `~/Library/Application Support/GDrive Backup Tiger/google-oauth-client.json`
    (mode 600) and moves the download to the Trash.
 
-Then create a Google Drive remote named `gdrive` with that client:
+Then create a Google Drive remote named `gdrive` with that client. Run
+`rclone config` and answer its questions (new remote `gdrive`, storage `drive`,
+your client ID and secret, scope `drive.readonly`). Do not pass the secret as
+`client_secret=<secret>` on the command line: other accounts on the Mac can
+read command lines while a program runs.
 
 ```bash
-rclone config create gdrive drive client_id=<id> client_secret=<secret> scope=drive.readonly
+rclone config
 ```
 
 Recommended OAuth scope: `drive.readonly`.

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Security (Mac): connecting Google Drive passed the client secret and OAuth token as rclone command-line arguments, which other local accounts can read; the sign-in now uses a private temporary rclone config and the remote is written into the rclone config directly.
+
 ## v2.11.0 - 2026-11-28
 
 A second look for the Mac app, and Drive Backup for Linux and Omarchy.

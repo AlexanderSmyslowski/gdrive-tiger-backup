@@ -590,83 +590,159 @@ int main(void) {
     typedef NSDictionary *(*ConnectMethod)(id, SEL, NSDictionary *, NSString *, NSString *);
     NSString *lockPath = [NSTemporaryDirectory() stringByAppendingPathComponent:
         [NSString stringWithFormat:@"gdrive-backup-%@.lock", NSUUID.UUID.UUIDString]];
-    NSString *clientArgument = [@"client_id=" stringByAppendingString:clientID];
-    NSString *secretArgument = [@"client_secret=" stringByAppendingString:clientSecret];
-    // Fake rclone: records every call; `remotes` is the listremotes output.
-    NSDictionary *(^Connect)(NSString *, NSInteger, NSMutableArray *, NSString *) =
-        ^NSDictionary *(NSString *remotes, NSInteger signInStatus, NSMutableArray *calls, NSString *clientValue) {
+    // Fake rclone. `config file` names a test config; the interactive
+    // `config update signin` plays Google's sign-in by writing a token into
+    // the private --config file, like rclone does.
+    NSString *workDirectory = [NSTemporaryDirectory() stringByAppendingPathComponent:
+        [NSString stringWithFormat:@"gdrive-connect-%@", NSUUID.UUID.UUIDString]];
+    NSString *configDirectory = [workDirectory stringByAppendingPathComponent:@"rclone"];
+    NSString *configPath = [configDirectory stringByAppendingPathComponent:@"rclone.conf"];
+    NSString *existingConfig =
+        @"[archive]\ntype = local\nnounc = true\n\n"
+        @"[gdrive]\ntype = drive\nscope = drive.readonly\nroot_folder_id = 0ABCdef\n"
+        @"team_drive = \ntoken = {\"access_token\":\"old\",\"refresh_token\":\"old\"}\n\n"
+        @"[photos]\ntype = drive\nclient_id = other.apps.googleusercontent.com\n";
+    NSString *newToken = @"{\"access_token\":\"ya29.new\",\"refresh_token\":\"1//new\"}";
+    __block NSString *signInDirectory = nil;
+    NSDictionary *(^Connect)(NSString *, NSInteger, NSInteger, NSMutableArray *, NSString *) =
+        ^NSDictionary *(NSString *initialConfig, NSInteger signInStatus, NSInteger aboutStatus,
+                        NSMutableArray *calls, NSString *clientValue) {
+            [NSFileManager.defaultManager removeItemAtPath:workDirectory error:nil];
+            if (initialConfig) {
+                [NSFileManager.defaultManager createDirectoryAtPath:configDirectory
+                                        withIntermediateDirectories:YES attributes:nil error:nil];
+                [initialConfig writeToFile:configPath atomically:YES encoding:NSUTF8StringEncoding error:nil];
+            }
+            signInDirectory = nil;
+            NSString *(^PrivateConfig)(NSArray *) = ^NSString *(NSArray *arguments) {
+                NSUInteger index = [arguments indexOfObject:@"--config"];
+                return index != NSNotFound && index + 1 < arguments.count ? arguments[index + 1] : nil;
+            };
             id connector = [[checkerClass alloc] init];
             GDTTestCommandRunner runner = ^NSDictionary<NSString *, id> *(NSString *command, NSArray<NSString *> *arguments) {
                 [calls addObject:[@[command] arrayByAddingObjectsFromArray:arguments]];
-                if ([arguments.firstObject isEqualToString:@"listremotes"]) {
-                    return @{@"status": @0, @"output": remotes};
+                if ([arguments isEqualToArray:@[@"config", @"file"]]) {
+                    return @{@"status": @0, @"output": [NSString stringWithFormat:
+                        @"Configuration file is stored at:\n%@\n", configPath]};
                 }
-                if ([arguments isEqualToArray:@[@"config", @"dump"]]) {
-                    return @{@"status": @0, @"output":
-                        @"{\"gdrive\":{\"type\":\"drive\"},\"gdrive-tiger-new\":{\"type\":\"drive\",\"token\":\"{\\\"refresh_token\\\":\\\"new\\\"}\"}}"};
+                if ([arguments containsObject:@"about"]) {
+                    return @{@"status": @(aboutStatus), @"output": @"{}"};
                 }
-                return @{@"status": @0, @"output": @"{}"};
+                return @{@"status": @1, @"output": @""};
             };
             [connector setValue:runner forKey:@"commandRunner"];
             [connector setValue:^NSDictionary<NSString *, id> *(NSString *command, NSArray<NSString *> *arguments) {
                 [calls addObject:[@[@"interactive", command] arrayByAddingObjectsFromArray:arguments]];
+                NSString *privateConfig = PrivateConfig(arguments);
+                signInDirectory = privateConfig.stringByDeletingLastPathComponent;
+                if (signInStatus == 0 && privateConfig) {
+                    NSString *text = [NSString stringWithContentsOfFile:privateConfig
+                                                               encoding:NSUTF8StringEncoding error:nil] ?: @"";
+                    [[text stringByAppendingFormat:@"token = %@\n", newToken]
+                        writeToFile:privateConfig atomically:NO encoding:NSUTF8StringEncoding error:nil];
+                }
                 return @{@"status": @(signInStatus), @"output": @""};
             } forKey:@"interactiveCommandRunner"];
             [connector setValue:lockPath forKey:@"backupLockPath"];
             ConnectMethod connect = (ConnectMethod)[connector methodForSelector:connectSelector];
             return connect(connector, connectSelector, @{@"RCLONE_REMOTE": @"gdrive:"}, clientValue, clientSecret);
         };
-    BOOL (^Updated)(NSArray *) = ^BOOL(NSArray *calls) {
+    BOOL (^NoSecretArguments)(NSArray *) = ^BOOL(NSArray *calls) {
         for (NSArray *call in calls) {
-            if ([call containsObject:@"update"]) return YES;
+            for (NSString *argument in call) {
+                if ([argument containsString:clientSecret] || [argument containsString:@"client_secret"] ||
+                    [argument containsString:@"token="] || [argument containsString:@"refresh_token"]) {
+                    return NO;
+                }
+            }
         }
-        return NO;
+        return YES;
+    };
+    NSString *(^CurrentConfig)(void) = ^NSString *{
+        return [NSString stringWithContentsOfFile:configPath encoding:NSUTF8StringEncoding error:nil];
+    };
+    BOOL (^SignInFolderGone)(void) = ^BOOL{
+        return signInDirectory.length && ![NSFileManager.defaultManager fileExistsAtPath:signInDirectory];
     };
 
     NSMutableArray *calls = [NSMutableArray array];
-    NSDictionary *result = Connect(@"archive:\n", 0, calls, clientID);
-    Assert([result[@"reason"] isEqualToString:@"connected"] &&
-           [calls.lastObject isEqualToArray:@[@"interactive", @"rclone", @"config", @"create", @"gdrive",
-               @"drive", clientArgument, secretArgument, @"scope=drive.readonly"]],
-           @"a first connection creates the read-only remote with the user's own client");
-
-    calls = [NSMutableArray array];
-    result = Connect(@"gdrive:\n", 0, calls, clientID);
-    NSArray *update = nil;
+    NSDictionary *result = Connect(existingConfig, 0, 0, calls, clientID);
+    NSString *written = CurrentConfig();
+    NSString *expected = [NSString stringWithFormat:
+        @"[archive]\ntype = local\nnounc = true\n\n"
+        @"[gdrive]\ntype = drive\nclient_id = %@\nclient_secret = %@\nscope = drive.readonly\n"
+        @"token = %@\nroot_folder_id = 0ABCdef\nteam_drive = \n\n"
+        @"[photos]\ntype = drive\nclient_id = other.apps.googleusercontent.com\n",
+        clientID, clientSecret, newToken];
+    NSDictionary *attributes = [NSFileManager.defaultManager attributesOfItemAtPath:configPath error:nil];
+    Assert([result[@"reason"] isEqualToString:@"connected"] && [result[@"status"] integerValue] == 0 &&
+           [written isEqualToString:expected] && attributes.filePosixPermissions == 0600,
+           @"an existing remote gets the new client and token, keeps its other keys and all other remotes");
+    Assert(NoSecretArguments(calls),
+           @"neither the client secret nor a token ever appears in an rclone argument");
+    NSArray *signInCall = nil;
     for (NSArray *call in calls) {
-        if ([call containsObject:@"update"]) update = call;
+        if ([call.firstObject isEqualToString:@"interactive"]) signInCall = call;
     }
-    Assert([result[@"reason"] isEqualToString:@"connected"] &&
-           [calls containsObject:@[@"interactive", @"rclone", @"config", @"create", @"gdrive-tiger-new",
-               @"drive", clientArgument, secretArgument, @"scope=drive.readonly"]] &&
-           [calls containsObject:@[@"rclone", @"about", @"gdrive-tiger-new:", @"--json"]] &&
-           [update isEqualToArray:@[@"rclone", @"config", @"update", @"gdrive", clientArgument,
-               secretArgument, @"scope=drive.readonly", @"token={\"refresh_token\":\"new\"}",
-               @"config_refresh_token=false", @"--non-interactive"]] &&
-           [calls.lastObject isEqualToArray:@[@"rclone", @"config", @"delete", @"gdrive-tiger-new"]],
-           @"an existing remote switches only after a temporary remote signed in and read Drive");
+    Assert(signInCall.count == 8 && [signInCall[2] isEqualToString:@"--config"] &&
+           [[signInCall subarrayWithRange:NSMakeRange(4, 4)] isEqualToArray:
+               @[@"config", @"update", @"signin", @"scope=drive.readonly"]] &&
+           [calls containsObject:@[@"rclone", @"--config", signInCall[3], @"about", @"signin:", @"--json"]],
+           @"the sign-in and the Drive read run on a private config file");
+    Assert(SignInFolderGone(), @"the private sign-in folder is removed after connecting");
 
     calls = [NSMutableArray array];
-    result = Connect(@"gdrive:\n", 1, calls, clientID);
-    Assert([result[@"reason"] isEqualToString:@"signInFailed"] && !Updated(calls) &&
-           [calls.lastObject isEqualToArray:@[@"rclone", @"config", @"delete", @"gdrive-tiger-new"]],
+    result = Connect(nil, 0, 0, calls, clientID);
+    written = CurrentConfig();
+    attributes = [NSFileManager.defaultManager attributesOfItemAtPath:configPath error:nil];
+    NSDictionary *folderAttributes = [NSFileManager.defaultManager attributesOfItemAtPath:configDirectory error:nil];
+    Assert([result[@"reason"] isEqualToString:@"connected"] &&
+           [written isEqualToString:[NSString stringWithFormat:
+               @"[gdrive]\ntype = drive\nclient_id = %@\nclient_secret = %@\nscope = drive.readonly\ntoken = %@\n",
+               clientID, clientSecret, newToken]] &&
+           attributes.filePosixPermissions == 0600 && folderAttributes.filePosixPermissions == 0700 &&
+           NoSecretArguments(calls) && SignInFolderGone(),
+           @"a first connection creates a private rclone config with the read-only remote");
+
+    calls = [NSMutableArray array];
+    result = Connect(existingConfig, 1, 0, calls, clientID);
+    Assert([result[@"reason"] isEqualToString:@"signInFailed"] &&
+           [CurrentConfig() isEqualToString:existingConfig] && SignInFolderGone(),
            @"a cancelled sign-in leaves the existing remote untouched and cleans up");
+
+    calls = [NSMutableArray array];
+    result = Connect(existingConfig, 0, 1, calls, clientID);
+    Assert([result[@"reason"] isEqualToString:@"verifyFailed"] &&
+           [CurrentConfig() isEqualToString:existingConfig] && SignInFolderGone(),
+           @"a sign-in that cannot read Drive leaves the existing remote untouched");
 
     int heldLock = open(lockPath.fileSystemRepresentation, O_RDWR | O_CREAT, 0600);
     flock(heldLock, LOCK_EX);
     calls = [NSMutableArray array];
-    result = Connect(@"gdrive:\n", 0, calls, clientID);
-    Assert([result[@"reason"] isEqualToString:@"backupRunning"] && !Updated(calls) &&
-           [calls.lastObject isEqualToArray:@[@"rclone", @"config", @"delete", @"gdrive-tiger-new"]],
+    result = Connect(existingConfig, 0, 0, calls, clientID);
+    Assert([result[@"reason"] isEqualToString:@"backupRunning"] &&
+           [CurrentConfig() isEqualToString:existingConfig] && SignInFolderGone(),
            @"a running backup blocks the switch so it cannot write an old token back");
     flock(heldLock, LOCK_UN);
     close(heldLock);
     unlink(lockPath.fileSystemRepresentation);
 
+    NSString *encrypted = @"# Encrypted rclone configuration File\n\nRCLONE_ENCRYPT_V0:\nabcdef\n";
     calls = [NSMutableArray array];
-    result = Connect(@"gdrive:\n", 0, calls, @"not-a-client id");
+    result = Connect(encrypted, 0, 0, calls, clientID);
+    BOOL signedIn = NO;
+    for (NSArray *call in calls) {
+        if ([call.firstObject isEqualToString:@"interactive"]) signedIn = YES;
+    }
+    Assert([result[@"reason"] isEqualToString:@"configEncrypted"] && !signedIn &&
+           [CurrentConfig() isEqualToString:encrypted],
+           @"a password-protected rclone config is refused before the sign-in");
+
+    calls = [NSMutableArray array];
+    result = Connect(existingConfig, 0, 0, calls, @"not-a-client id");
     Assert([result[@"reason"] isEqualToString:@"invalidClient"] && calls.count == 0,
            @"an invalid client never reaches rclone");
+    [NSFileManager.defaultManager removeItemAtPath:workDirectory error:nil];
 
     if (failures > 0) {
         printf("%d setup health test(s) failed.\n", failures);
