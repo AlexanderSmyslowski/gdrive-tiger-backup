@@ -1,0 +1,17 @@
+pkgbase = drive-backup
+	pkgdesc = Read-only Google Drive backups to a mounted disk or network share
+	pkgver = 2.10.0
+	pkgrel = 1
+	url = https://github.com/AlexanderSmyslowski/gdrive-tiger-backup
+	arch = any
+	license = MIT
+	depends = bash
+	depends = rclone
+	depends = jq
+	depends = util-linux
+	depends = diffutils
+	optdepends = libnotify: desktop notifications
+	source = https://github.com/AlexanderSmyslowski/gdrive-tiger-backup/releases/download/v2.10.0/drive-backup-linux-2.10.0.tar.gz
+	sha256sums = 0000000000000000000000000000000000000000000000000000000000000000
+
+pkgname = drive-backup
