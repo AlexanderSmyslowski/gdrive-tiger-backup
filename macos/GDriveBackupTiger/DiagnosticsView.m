@@ -1,8 +1,9 @@
 #import "DiagnosticsView.h"
 
+#import "AppearanceSupport.h"
 #import "Localization.h"
 
-@interface GDTDiagnosticsView ()
+@interface GDTDiagnosticsView () <GDTAppearanceAware>
 @property(nonatomic, strong) NSTextField *titleLabel;
 @property(nonatomic, strong) NSTextField *subtitleLabel;
 @property(nonatomic, strong, readwrite) NSTextField *overallLabel;
@@ -37,8 +38,7 @@
 }
 
 - (NSButton *)buttonWithAction:(SEL)action {
-    NSButton *button = [[NSButton alloc] initWithFrame:NSMakeRect(0, 0, 120, 30)];
-    button.bezelStyle = NSBezelStyleRounded;
+    NSButton *button = GDTMakePushButton(NSMakeRect(0, 0, 120, 30));
     button.target = self;
     button.action = action;
     button.accessibilityRole = NSAccessibilityButtonRole;
@@ -49,17 +49,17 @@
     self = [super initWithFrame:frameRect];
     if (!self) return nil;
     self.wantsLayer = YES;
-    NSColor *ink = [NSColor colorWithCalibratedWhite:0.13 alpha:1.0];
-    NSColor *muted = [NSColor colorWithCalibratedWhite:0.36 alpha:1.0];
-    NSFont *rowTitleFont = [NSFont boldSystemFontOfSize:11];
-    NSFont *rowDetailFont = [NSFont systemFontOfSize:11];
+    NSColor *ink = NSColor.labelColor;
+    NSColor *muted = NSColor.secondaryLabelColor;
+    NSFont *rowTitleFont = GDTFont(11, NSFontWeightSemibold);
+    NSFont *rowDetailFont = GDTFont(11, NSFontWeightRegular);
 
-    self.titleLabel = [self labelWithFrame:NSZeroRect font:[NSFont boldSystemFontOfSize:21] color:ink];
-    self.subtitleLabel = [self labelWithFrame:NSZeroRect font:[NSFont systemFontOfSize:12] color:muted];
-    self.overallSymbolLabel = [self labelWithFrame:NSZeroRect font:[NSFont boldSystemFontOfSize:24] color:ink];
+    self.titleLabel = [self labelWithFrame:NSZeroRect font:rowTitleFont color:ink];
+    self.subtitleLabel = [self labelWithFrame:NSZeroRect font:rowDetailFont color:muted];
+    self.overallSymbolLabel = [self labelWithFrame:NSZeroRect font:rowTitleFont color:ink];
     self.overallSymbolLabel.alignment = NSTextAlignmentCenter;
-    self.overallLabel = [self labelWithFrame:NSZeroRect font:[NSFont boldSystemFontOfSize:15] color:ink];
-    self.systemLabel = [self labelWithFrame:NSZeroRect font:[NSFont systemFontOfSize:10] color:muted];
+    self.overallLabel = [self labelWithFrame:NSZeroRect font:rowTitleFont color:ink];
+    self.systemLabel = [self labelWithFrame:NSZeroRect font:rowDetailFont color:muted];
     self.systemLabel.alignment = NSTextAlignmentRight;
     for (NSTextField *label in @[
         self.titleLabel, self.subtitleLabel, self.overallSymbolLabel, self.overallLabel, self.systemLabel
@@ -87,7 +87,7 @@
     self.rowTitleLabels = titles;
     self.rowDetailLabels = details;
 
-    self.privacyLabel = [self labelWithFrame:NSZeroRect font:[NSFont systemFontOfSize:10] color:muted];
+    self.privacyLabel = [self labelWithFrame:NSZeroRect font:rowDetailFont color:muted];
     [self addSubview:self.privacyLabel];
     self.refreshButton = [self buttonWithAction:@selector(refreshDiagnostics:)];
     self.copyButton = [self buttonWithAction:@selector(copyReport:)];
@@ -101,7 +101,26 @@
     self.snapshot = @{};
     self.report = @"";
     self.language = @"en";
+    [self gdt_applyAppearance];
     return self;
+}
+
+- (void)gdt_applyAppearance {
+    BOOL tiger = GDTIsTigerAppearance();
+    self.titleLabel.font = GDTFont(tiger ? 17 : 21, NSFontWeightBold);
+    self.subtitleLabel.font = GDTFont(tiger ? 11 : 12, NSFontWeightRegular);
+    self.overallSymbolLabel.font = GDTFont(24, NSFontWeightBold);
+    self.overallLabel.font = GDTFont(tiger ? 14 : 15, NSFontWeightSemibold);
+    self.systemLabel.font = GDTFont(10, NSFontWeightRegular);
+    self.privacyLabel.font = GDTFont(10, NSFontWeightRegular);
+    for (NSTextField *label in self.rowTitleLabels) label.font = GDTFont(11, NSFontWeightSemibold);
+    for (NSTextField *label in self.rowSymbolLabels) label.font = GDTFont(11, NSFontWeightSemibold);
+    for (NSTextField *label in self.rowDetailLabels) label.font = GDTFont(11, NSFontWeightRegular);
+    for (NSButton *button in @[self.refreshButton, self.copyButton, self.saveButton]) {
+        button.font = GDTFont(13, NSFontWeightRegular);
+    }
+    self.needsLayout = YES;
+    self.needsDisplay = YES;
 }
 
 - (void)layout {
@@ -176,11 +195,11 @@
 
 - (void)applyStatus:(NSString *)status detail:(NSString *)detail row:(NSUInteger)row {
     NSDictionary<NSString *, NSArray *> *presentation = @{
-        @"ready": @[@"✓", [NSColor colorWithCalibratedRed:0.10 green:0.48 blue:0.18 alpha:1.0]],
-        @"failure": @[@"×", [NSColor colorWithCalibratedRed:0.70 green:0.10 blue:0.08 alpha:1.0]],
-        @"blocked": @[@"—", [NSColor colorWithCalibratedWhite:0.42 alpha:1.0]],
-        @"unknown": @[@"?", [NSColor colorWithCalibratedWhite:0.42 alpha:1.0]],
-        @"checking": @[@"…", [NSColor colorWithCalibratedWhite:0.42 alpha:1.0]]
+        @"ready": @[@"✓", GDTSuccessColor()],
+        @"failure": @[@"×", GDTFailureColor()],
+        @"blocked": @[@"—", GDTNeutralColor()],
+        @"unknown": @[@"?", GDTNeutralColor()],
+        @"checking": @[@"…", GDTNeutralColor()]
     };
     NSArray *values = presentation[status] ?: presentation[@"unknown"];
     NSTextField *symbol = self.rowSymbolLabels[row];
@@ -355,19 +374,11 @@
 
 - (void)drawRect:(NSRect)dirtyRect {
     [super drawRect:dirtyRect];
-    NSGradient *background = [[NSGradient alloc] initWithColors:@[
-        [NSColor colorWithCalibratedWhite:0.98 alpha:1.0],
-        [NSColor colorWithCalibratedWhite:0.87 alpha:1.0]
-    ]];
-    [background drawInRect:self.bounds angle:-90];
-    [[NSColor colorWithCalibratedWhite:1.0 alpha:0.34] setFill];
-    for (CGFloat y = 76.0; y < NSHeight(self.bounds); y += 5.0) {
-        NSRectFill(NSMakeRect(0, y, NSWidth(self.bounds), 1.0));
-    }
-    [[NSColor colorWithCalibratedWhite:0.42 alpha:0.18] setFill];
-    for (NSUInteger index = 0; index < 8; index++) {
-        CGFloat y = index == 0 ? 118.0 : 126.0 + index * 39.0;
-        NSRectFill(NSMakeRect(24.0, y, NSWidth(self.bounds) - 48.0, 1.0));
+    GDTDrawWindowBackground(dirtyRect);
+    NSRect rows = NSMakeRect(16.0, 120.0, NSWidth(self.bounds) - 32.0, 7 * 39.0 + 10.0);
+    GDTDrawGroupBox(rows);
+    for (NSUInteger index = 1; index < 7; index++) {
+        GDTDrawGroupSeparator(rows, 126.0 + index * 39.0 + 2.0);
     }
 }
 

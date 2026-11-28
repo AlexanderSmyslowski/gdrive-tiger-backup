@@ -11,6 +11,7 @@
 
 extern char **environ;
 
+#import "AppearanceSupport.h"
 #import "ConfigSupport.h"
 #import "ProfileSupport.h"
 #import "BackupStatusSupport.h"
@@ -26,55 +27,6 @@ extern char **environ;
 #import "NetworkMountSupport.h"
 #import "AdHocStrings.h"
 #import "ScheduledBackupSupport.h"
-
-static NSImage *CreateApplicationIcon(void) {
-    NSImage *image = [[NSImage alloc] initWithSize:NSMakeSize(128, 128)];
-    [image lockFocus];
-
-    NSRect bounds = NSMakeRect(0, 0, 128, 128);
-    NSBezierPath *base = [NSBezierPath bezierPathWithRoundedRect:NSInsetRect(bounds, 8, 8) xRadius:24 yRadius:24];
-    NSGradient *baseGradient = [[NSGradient alloc] initWithColors:@[
-        [NSColor colorWithCalibratedRed:0.62 green:0.88 blue:1.0 alpha:1.0],
-        [NSColor colorWithCalibratedRed:0.06 green:0.33 blue:0.83 alpha:1.0]
-    ]];
-    [baseGradient drawInBezierPath:base angle:-90];
-
-    [[NSColor colorWithCalibratedWhite:1.0 alpha:0.28] setFill];
-    for (CGFloat y = 20; y < 112; y += 7) {
-        NSRectFill(NSMakeRect(14, y, 100, 1));
-    }
-
-    NSBezierPath *drive = [NSBezierPath bezierPathWithRoundedRect:NSMakeRect(25, 34, 78, 52) xRadius:12 yRadius:12];
-    NSGradient *driveGradient = [[NSGradient alloc] initWithColors:@[
-        [NSColor colorWithCalibratedWhite:0.98 alpha:1.0],
-        [NSColor colorWithCalibratedWhite:0.58 alpha:1.0]
-    ]];
-    [driveGradient drawInBezierPath:drive angle:-90];
-    [[NSColor colorWithCalibratedWhite:0.20 alpha:0.45] setStroke];
-    drive.lineWidth = 2;
-    [drive stroke];
-
-    NSBezierPath *slot = [NSBezierPath bezierPathWithRoundedRect:NSMakeRect(39, 62, 50, 9) xRadius:4 yRadius:4];
-    [[NSColor colorWithCalibratedRed:0.10 green:0.30 blue:0.58 alpha:0.86] setFill];
-    [slot fill];
-
-    NSBezierPath *light = [NSBezierPath bezierPathWithOvalInRect:NSMakeRect(82, 44, 10, 10)];
-    [[NSColor colorWithCalibratedRed:0.45 green:1.0 blue:0.30 alpha:1.0] setFill];
-    [light fill];
-
-    NSBezierPath *check = [NSBezierPath bezierPath];
-    [check moveToPoint:NSMakePoint(42, 44)];
-    [check lineToPoint:NSMakePoint(57, 28)];
-    [check lineToPoint:NSMakePoint(90, 76)];
-    [[NSColor colorWithCalibratedRed:1.0 green:0.93 blue:0.20 alpha:1.0] setStroke];
-    check.lineWidth = 9;
-    check.lineCapStyle = NSLineCapStyleRound;
-    check.lineJoinStyle = NSLineJoinStyleRound;
-    [check stroke];
-
-    [image unlockFocus];
-    return image;
-}
 
 static NSString *ScheduleAgentPath(void) {
     return [NSHomeDirectory() stringByAppendingPathComponent:@"Library/LaunchAgents/com.commcats.gdrivebackup.schedule.plist"];
@@ -280,33 +232,31 @@ static NSArray<NSDictionary<NSString *, NSString *> *> *DiscoverBonjourStorage(v
         self.wantsLayer = YES;
         self.progressPercent = -1;
         self.titleLabel = [self nativeLabelWithFrame:NSMakeRect(76, 16, 300, 20)
-                                                font:[NSFont fontWithName:@"Lucida Grande Bold" size:15] ?: [NSFont boldSystemFontOfSize:15]
-                                               color:[NSColor colorWithCalibratedWhite:0.10 alpha:1.0]];
+                                                font:GDTFont(15, NSFontWeightBold)
+                                               color:NSColor.labelColor];
         self.titleLabel.stringValue = @"Google Drive Backup";
         self.titleLabel.accessibilityLabel = self.titleLabel.stringValue;
         [self addSubview:self.titleLabel];
 
         self.statusLabel = [self nativeLabelWithFrame:NSMakeRect(112, 76, 250, 18)
-                                                 font:[NSFont fontWithName:@"Lucida Grande" size:12] ?: [NSFont systemFontOfSize:12]
-                                                color:[NSColor colorWithCalibratedWhite:0.22 alpha:1.0]];
+                                                 font:GDTFont(12, NSFontWeightRegular)
+                                                color:NSColor.labelColor];
         [self addSubview:self.statusLabel];
 
         self.detailLabel = [self nativeLabelWithFrame:NSMakeRect(112, 133, 250, 16)
-                                                 font:[NSFont fontWithName:@"Lucida Grande" size:10] ?: [NSFont systemFontOfSize:10]
-                                                color:[NSColor colorWithCalibratedWhite:0.35 alpha:1.0]];
+                                                 font:GDTFont(10, NSFontWeightRegular)
+                                                color:NSColor.secondaryLabelColor];
         [self addSubview:self.detailLabel];
 
-        self.progressIndicator = [[NSProgressIndicator alloc] initWithFrame:NSMakeRect(112, 106, 250, 19)];
-        self.progressIndicator.style = NSProgressIndicatorStyleBar;
+        self.progressIndicator = GDTMakeProgressBar(NSMakeRect(112, 106, 250, 19));
         self.progressIndicator.indeterminate = YES;
         self.progressIndicator.minValue = 0;
         self.progressIndicator.maxValue = 100;
         self.progressIndicator.accessibilityRole = NSAccessibilityProgressIndicatorRole;
         self.progressIndicator.accessibilityLabel = @"Backup progress";
         [self addSubview:self.progressIndicator];
-        self.secondaryButton = [[NSButton alloc] initWithFrame:[self secondaryButtonRect]];
-        self.secondaryButton.bezelStyle = NSBezelStyleRounded;
-        self.secondaryButton.font = [NSFont fontWithName:@"Lucida Grande Bold" size:11] ?: [NSFont boldSystemFontOfSize:11];
+        self.secondaryButton = GDTMakePushButton([self secondaryButtonRect]);
+        self.secondaryButton.font = GDTFont(12, NSFontWeightRegular);
         self.secondaryButton.keyEquivalent = @"\e";
         self.secondaryButton.accessibilityRole = NSAccessibilityButtonRole;
         self.secondaryButton.target = self;
@@ -314,19 +264,17 @@ static NSArray<NSDictionary<NSString *, NSString *> *> *DiscoverBonjourStorage(v
         self.secondaryButton.hidden = YES;
         [self addSubview:self.secondaryButton];
 
-        self.primaryButton = [[NSButton alloc] initWithFrame:[self primaryButtonRect]];
-        self.primaryButton.bezelStyle = NSBezelStyleRounded;
-        self.primaryButton.font = [NSFont fontWithName:@"Lucida Grande Bold" size:11] ?: [NSFont boldSystemFontOfSize:11];
-        self.primaryButton.keyEquivalent = @"\r";
+        self.primaryButton = GDTMakePushButton([self primaryButtonRect]);
+        self.primaryButton.font = GDTFont(12, NSFontWeightRegular);
+        GDTMakeDefaultButton(self.primaryButton);
         self.primaryButton.accessibilityRole = NSAccessibilityButtonRole;
         self.primaryButton.target = self;
         self.primaryButton.action = @selector(confirmPrimary:);
         self.primaryButton.hidden = YES;
         [self addSubview:self.primaryButton];
 
-        self.cancelButton = [[NSButton alloc] initWithFrame:NSMakeRect(242, 158, 120, 27)];
-        self.cancelButton.bezelStyle = NSBezelStyleRounded;
-        self.cancelButton.font = [NSFont fontWithName:@"Lucida Grande Bold" size:11] ?: [NSFont boldSystemFontOfSize:11];
+        self.cancelButton = GDTMakePushButton(NSMakeRect(232, 158, 130, 27));
+        self.cancelButton.font = GDTFont(12, NSFontWeightRegular);
         self.cancelButton.keyEquivalent = @"\e";
         self.cancelButton.accessibilityRole = NSAccessibilityButtonRole;
         self.cancelButton.target = self;
@@ -533,51 +481,66 @@ static NSArray<NSDictionary<NSString *, NSString *> *> *DiscoverBonjourStorage(v
 - (void)drawRect:(NSRect)dirtyRect {
     [super drawRect:dirtyRect];
     NSRect bounds = self.bounds;
+    BOOL tiger = GDTIsTigerAppearance();
 
-    NSBezierPath *panel = [NSBezierPath bezierPathWithRoundedRect:NSInsetRect(bounds, 1, 1) xRadius:18 yRadius:18];
+    // The window itself is transparent; this view draws its shape.
+    CGFloat radius = tiger ? 7 : 16;
+    NSBezierPath *panel = [NSBezierPath bezierPathWithRoundedRect:NSInsetRect(bounds, 1, 1)
+                                                          xRadius:radius yRadius:radius];
     [NSGraphicsContext saveGraphicsState];
     [panel addClip];
-
-    NSGradient *bodyGradient = [[NSGradient alloc] initWithColors:@[
-        [NSColor colorWithCalibratedWhite:0.97 alpha:1.0],
-        [NSColor colorWithCalibratedWhite:0.82 alpha:1.0]
-    ]];
-    [bodyGradient drawInRect:bounds angle:-90];
-
-    [[NSColor colorWithCalibratedWhite:1.0 alpha:0.24] setFill];
-    for (CGFloat y = 44; y < NSHeight(bounds); y += 4) {
-        NSRectFill(NSMakeRect(0, y, NSWidth(bounds), 1));
+    GDTDrawWindowBackground(bounds);
+    if (tiger) {
+        // Tiger's light title bar behind the window buttons and the title.
+        NSRect titleBar = NSMakeRect(0, 0, NSWidth(bounds), 48);
+        NSGradient *titleGradient = [[NSGradient alloc] initWithColorsAndLocations:
+            [NSColor colorWithCalibratedWhite:0.93 alpha:1.0], 0.0,
+            [NSColor colorWithCalibratedWhite:0.84 alpha:1.0], 0.5,
+            [NSColor colorWithCalibratedWhite:0.78 alpha:1.0], 0.51,
+            [NSColor colorWithCalibratedWhite:0.74 alpha:1.0], 1.0, nil];
+        [titleGradient drawInRect:titleBar angle:90];
+        [[NSColor colorWithCalibratedWhite:0.55 alpha:1.0] setFill];
+        NSRectFill(NSMakeRect(0, NSMaxY(titleBar) - 1, NSWidth(bounds), 1));
     }
 
-    NSRect titleBar = NSMakeRect(0, 0, NSWidth(bounds), 48);
-    NSGradient *titleGradient = [[NSGradient alloc] initWithColors:@[
-        [NSColor colorWithCalibratedWhite:0.95 alpha:1.0],
-        [NSColor colorWithCalibratedWhite:0.70 alpha:1.0]
-    ]];
-    [titleGradient drawInRect:titleBar angle:-90];
-    [[NSColor colorWithCalibratedWhite:0.48 alpha:0.38] setFill];
-    NSRectFill(NSMakeRect(0, NSMaxY(titleBar) - 1, NSWidth(bounds), 1));
-
-    if ([self.terminalStatus isEqualToString:@"success"]) {
-        [self drawCheckmarkAt:NSMakePoint(58, 94)];
-    } else if ([self.terminalStatus isEqualToString:@"failure"]) {
-        [self drawFailureAt:NSMakePoint(58, 94)];
-    } else if ([self.terminalStatus isEqualToString:@"cancelled"]) {
-        [self drawCancelledAt:NSMakePoint(58, 94)];
-    } else if ([self.terminalStatus isEqualToString:@"skipped"]) {
-        [self drawSkippedAt:NSMakePoint(58, 94)];
+    NSRect badge = NSMakeRect(30, 66, 56, 56);
+    if (self.terminalStatus.length) {
+        GDTDrawStatusImage(self.terminalStatus, badge);
+    } else if (tiger) {
+        [self drawTigerSpinnerAt:NSMakePoint(NSMidX(badge), NSMidY(badge))];
     } else {
-        [self drawSpinnerAt:NSMakePoint(58, 94)];
+        [self drawModernSpinnerInRect:badge];
     }
-
     [NSGraphicsContext restoreGraphicsState];
 
-    [[NSColor colorWithCalibratedWhite:0.36 alpha:0.42] setStroke];
-    panel.lineWidth = 1.5;
+    [(tiger ? [NSColor colorWithCalibratedWhite:0.36 alpha:0.6] : NSColor.separatorColor) setStroke];
+    panel.lineWidth = tiger ? 1.0 : 0.5;
     [panel stroke];
 }
 
-- (void)drawSpinnerAt:(NSPoint)center {
+- (void)drawModernSpinnerInRect:(NSRect)rect {
+    [[NSColor.controlAccentColor colorWithAlphaComponent:0.14] setFill];
+    [[NSBezierPath bezierPathWithOvalInRect:NSInsetRect(rect, 2, 2)] fill];
+    NSImageSymbolConfiguration *configuration = [[NSImageSymbolConfiguration
+        configurationWithPointSize:24 weight:NSFontWeightSemibold]
+        configurationByApplyingConfiguration:
+            [NSImageSymbolConfiguration configurationWithPaletteColors:@[NSColor.controlAccentColor]]];
+    NSImage *symbol = [[NSImage imageWithSystemSymbolName:@"arrow.triangle.2.circlepath"
+                                 accessibilityDescription:nil] imageWithSymbolConfiguration:configuration];
+    if (!symbol) return;
+    [NSGraphicsContext saveGraphicsState];
+    NSAffineTransform *rotation = [NSAffineTransform transform];
+    [rotation translateXBy:NSMidX(rect) yBy:NSMidY(rect)];
+    [rotation rotateByDegrees:self.phase];
+    [rotation concat];
+    NSSize size = symbol.size;
+    [symbol drawInRect:NSMakeRect(-size.width / 2, -size.height / 2, size.width, size.height)
+              fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1.0
+        respectFlipped:YES hints:nil];
+    [NSGraphicsContext restoreGraphicsState];
+}
+
+- (void)drawTigerSpinnerAt:(NSPoint)center {
     CGFloat ringRadius = 28;
     NSRect diskRect = NSMakeRect(center.x - 23, center.y - 18, 46, 36);
     NSBezierPath *disk = [NSBezierPath bezierPathWithRoundedRect:diskRect xRadius:7 yRadius:7];
@@ -603,84 +566,6 @@ static NSArray<NSDictionary<NSString *, NSString *> *> *DiscoverBonjourStorage(v
         [[NSColor colorWithCalibratedRed:0.02 green:0.42 blue:1.0 alpha:alpha] setFill];
         [dot fill];
     }
-}
-
-- (void)drawCheckmarkAt:(NSPoint)center {
-    NSBezierPath *badge = [NSBezierPath bezierPathWithOvalInRect:NSMakeRect(center.x - 28, center.y - 28, 56, 56)];
-    NSGradient *badgeGradient = [[NSGradient alloc] initWithColors:@[
-        [NSColor colorWithCalibratedRed:0.64 green:0.95 blue:0.54 alpha:1.0],
-        [NSColor colorWithCalibratedRed:0.12 green:0.63 blue:0.20 alpha:1.0]
-    ]];
-    [badgeGradient drawInBezierPath:badge angle:-90];
-    [[NSColor colorWithCalibratedWhite:0.22 alpha:0.55] setStroke];
-    badge.lineWidth = 1.5;
-    [badge stroke];
-
-    NSBezierPath *check = [NSBezierPath bezierPath];
-    [check moveToPoint:NSMakePoint(center.x - 15, center.y + 1)];
-    [check lineToPoint:NSMakePoint(center.x - 4, center.y + 13)];
-    [check lineToPoint:NSMakePoint(center.x + 18, center.y - 14)];
-    [[NSColor whiteColor] setStroke];
-    check.lineWidth = 6;
-    check.lineCapStyle = NSLineCapStyleRound;
-    check.lineJoinStyle = NSLineJoinStyleRound;
-    [check stroke];
-}
-
-- (void)drawFailureAt:(NSPoint)center {
-    NSBezierPath *badge = [NSBezierPath bezierPathWithOvalInRect:NSMakeRect(center.x - 28, center.y - 28, 56, 56)];
-    NSGradient *gradient = [[NSGradient alloc] initWithColors:@[
-        [NSColor colorWithCalibratedRed:1.0 green:0.48 blue:0.42 alpha:1.0],
-        [NSColor colorWithCalibratedRed:0.72 green:0.08 blue:0.06 alpha:1.0]
-    ]];
-    [gradient drawInBezierPath:badge angle:-90];
-    [[NSColor colorWithCalibratedWhite:0.22 alpha:0.55] setStroke];
-    badge.lineWidth = 1.5;
-    [badge stroke];
-
-    NSBezierPath *cross = [NSBezierPath bezierPath];
-    [cross moveToPoint:NSMakePoint(center.x - 14, center.y - 14)];
-    [cross lineToPoint:NSMakePoint(center.x + 14, center.y + 14)];
-    [cross moveToPoint:NSMakePoint(center.x + 14, center.y - 14)];
-    [cross lineToPoint:NSMakePoint(center.x - 14, center.y + 14)];
-    [[NSColor whiteColor] setStroke];
-    cross.lineWidth = 6;
-    cross.lineCapStyle = NSLineCapStyleRound;
-    [cross stroke];
-}
-
-- (void)drawCancelledAt:(NSPoint)center {
-    NSBezierPath *badge = [NSBezierPath bezierPathWithOvalInRect:NSMakeRect(center.x - 28, center.y - 28, 56, 56)];
-    NSGradient *gradient = [[NSGradient alloc] initWithColors:@[
-        [NSColor colorWithCalibratedRed:1.0 green:0.82 blue:0.34 alpha:1.0],
-        [NSColor colorWithCalibratedRed:0.83 green:0.43 blue:0.04 alpha:1.0]
-    ]];
-    [gradient drawInBezierPath:badge angle:-90];
-    [[NSColor colorWithCalibratedWhite:0.22 alpha:0.55] setStroke];
-    badge.lineWidth = 1.5;
-    [badge stroke];
-
-    NSBezierPath *stop = [NSBezierPath bezierPathWithRoundedRect:NSMakeRect(center.x - 12, center.y - 12, 24, 24)
-                                                          xRadius:4
-                                                          yRadius:4];
-    [[NSColor whiteColor] setFill];
-    [stop fill];
-}
-
-- (void)drawSkippedAt:(NSPoint)center {
-    NSBezierPath *badge = [NSBezierPath bezierPathWithOvalInRect:NSMakeRect(center.x - 28, center.y - 28, 56, 56)];
-    NSGradient *gradient = [[NSGradient alloc] initWithColors:@[
-        [NSColor colorWithCalibratedWhite:0.82 alpha:1.0],
-        [NSColor colorWithCalibratedWhite:0.42 alpha:1.0]
-    ]];
-    [gradient drawInBezierPath:badge angle:-90];
-    [[NSColor colorWithCalibratedWhite:0.22 alpha:0.55] setStroke];
-    badge.lineWidth = 1.5;
-    [badge stroke];
-
-    [[NSColor whiteColor] setFill];
-    NSRectFill(NSMakeRect(center.x - 11, center.y - 14, 8, 28));
-    NSRectFill(NSMakeRect(center.x + 3, center.y - 14, 8, 28));
 }
 
 - (NSRect)primaryButtonRect {
@@ -752,12 +637,10 @@ static NSArray<NSDictionary<NSString *, NSString *> *> *DiscoverBonjourStorage(v
         return nil;
     }
 
-    NSFont *titleFont = [NSFont fontWithName:@"Lucida Grande Bold" size:11] ?:
-        [NSFont boldSystemFontOfSize:11];
-    NSFont *detailFont = [NSFont fontWithName:@"Lucida Grande" size:11] ?:
-        [NSFont systemFontOfSize:11];
-    NSColor *ink = [NSColor colorWithCalibratedWhite:0.18 alpha:1.0];
-    NSColor *muted = [NSColor colorWithCalibratedWhite:0.38 alpha:1.0];
+    NSFont *titleFont = GDTFont(11, NSFontWeightSemibold);
+    NSFont *detailFont = GDTFont(11, NSFontWeightRegular);
+    NSColor *ink = NSColor.labelColor;
+    NSColor *muted = NSColor.secondaryLabelColor;
 
     self.titleLabel = [self healthLabelWithFrame:NSMakeRect(8, 7, 250, 18)
                                             font:titleFont color:ink];
@@ -797,8 +680,7 @@ static NSArray<NSDictionary<NSString *, NSString *> *> *DiscoverBonjourStorage(v
     self.rowDetailLabels = detailLabels;
     self.rowSymbolLabels = symbolLabels;
 
-    self.checkButton = [[NSButton alloc] initWithFrame:NSMakeRect(450, 4, 124, 28)];
-    self.checkButton.bezelStyle = NSBezelStyleRounded;
+    self.checkButton = GDTMakePushButton(NSMakeRect(450, 4, 124, 28));
     self.checkButton.title = @"Check setup";
     self.checkButton.target = self;
     self.checkButton.action = @selector(startCheck:);
@@ -806,10 +688,9 @@ static NSArray<NSDictionary<NSString *, NSString *> *> *DiscoverBonjourStorage(v
     self.checkButton.accessibilityLabel = self.checkButton.title;
     [self addSubview:self.checkButton];
 
-    self.actionButton = [[NSButton alloc] initWithFrame:NSZeroRect];
-    self.actionButton.bezelStyle = NSBezelStyleRounded;
+    self.actionButton = GDTMakePushButton(NSZeroRect);
     self.actionButton.controlSize = NSControlSizeSmall;
-    self.actionButton.font = [NSFont systemFontOfSize:NSFont.smallSystemFontSize];
+    self.actionButton.font = GDTFont(NSFont.smallSystemFontSize, NSFontWeightRegular);
     self.actionButton.target = self;
     self.actionButton.action = @selector(performRowAction:);
     self.actionButton.hidden = YES;
@@ -875,7 +756,7 @@ static NSArray<NSDictionary<NSString *, NSString *> *> *DiscoverBonjourStorage(v
         NSTextField *detailLabel = self.rowDetailLabels[index];
         NSString *detail = T(self.language ?: @"en", @"setupCheckRunning");
         symbolLabel.stringValue = @"…";
-        symbolLabel.textColor = [NSColor colorWithCalibratedRed:0.05 green:0.32 blue:0.72 alpha:1.0];
+        symbolLabel.textColor = GDTActiveColor();
         symbolLabel.accessibilityLabel = detail;
         detailLabel.stringValue = detail;
         detailLabel.accessibilityLabel = [NSString stringWithFormat:@"%@: %@",
@@ -913,11 +794,11 @@ static NSArray<NSDictionary<NSString *, NSString *> *> *DiscoverBonjourStorage(v
     self.snapshot = snapshot;
     NSArray<NSString *> *rowKeys = @[@"dependencies", @"remote", @"destination"];
     NSDictionary<NSString *, NSArray *> *presentations = @{
-        @"ready": @[@"✓", [NSColor colorWithCalibratedRed:0.10 green:0.48 blue:0.18 alpha:1.0]],
-        @"failure": @[@"×", [NSColor colorWithCalibratedRed:0.70 green:0.10 blue:0.08 alpha:1.0]],
-        @"blocked": @[@"—", [NSColor colorWithCalibratedWhite:0.42 alpha:1.0]],
-        @"checking": @[@"…", [NSColor colorWithCalibratedRed:0.05 green:0.32 blue:0.72 alpha:1.0]],
-        @"unknown": @[@"?", [NSColor colorWithCalibratedWhite:0.42 alpha:1.0]]
+        @"ready": @[@"✓", GDTSuccessColor()],
+        @"failure": @[@"×", GDTFailureColor()],
+        @"blocked": @[@"—", GDTNeutralColor()],
+        @"checking": @[@"…", GDTActiveColor()],
+        @"unknown": @[@"?", GDTNeutralColor()]
     };
 
     for (NSUInteger index = 0; index < rowKeys.count; index++) {
@@ -943,7 +824,7 @@ static NSArray<NSDictionary<NSString *, NSString *> *> *DiscoverBonjourStorage(v
 
         if ([detailKey isEqualToString:@"setupCheckRemoteSharedClient"]) {
             // Works today, but depends on a client Google is retiring.
-            presentation = @[@"!", [NSColor colorWithCalibratedRed:0.72 green:0.42 blue:0.02 alpha:1.0]];
+            presentation = @[@"!", GDTWarningColor()];
         }
 
         NSTextField *symbolLabel = self.rowSymbolLabels[index];
@@ -987,54 +868,18 @@ static NSArray<NSDictionary<NSString *, NSString *> *> *DiscoverBonjourStorage(v
 - (void)drawRect:(NSRect)dirtyRect {
     [super drawRect:dirtyRect];
     NSRect bounds = self.bounds;
-
-    NSGradient *bodyGradient = [[NSGradient alloc] initWithColors:@[
-        [NSColor colorWithCalibratedWhite:0.97 alpha:1.0],
-        [NSColor colorWithCalibratedWhite:0.84 alpha:1.0]
-    ]];
-    [bodyGradient drawInRect:bounds angle:-90];
-
-    NSRect titleBar = NSMakeRect(0, 0, NSWidth(bounds), 64);
-    NSGradient *titleGradient = [[NSGradient alloc] initWithColors:@[
-        [NSColor colorWithCalibratedWhite:0.96 alpha:1.0],
-        [NSColor colorWithCalibratedWhite:0.72 alpha:1.0]
-    ]];
-    [titleGradient drawInRect:titleBar angle:-90];
-
-    [[NSColor colorWithCalibratedWhite:1.0 alpha:0.22] setFill];
-    for (CGFloat y = 72; y < NSHeight(bounds); y += 4) {
-        NSRectFill(NSMakeRect(0, y, NSWidth(bounds), 1));
+    GDTDrawWindowBackground(dirtyRect);
+    if (GDTIsTigerAppearance()) {
+        [[NSColor colorWithCalibratedWhite:0.62 alpha:1.0] setFill];
+        NSRectFill(NSMakeRect(0, 63, NSWidth(bounds), 1));
+        [[NSColor colorWithCalibratedWhite:1.0 alpha:0.7] setFill];
+        NSRectFill(NSMakeRect(0, 64, NSWidth(bounds), 1));
     }
-
-    [[NSColor colorWithCalibratedWhite:0.46 alpha:0.35] setFill];
-    NSRectFill(NSMakeRect(0, NSMaxY(titleBar) - 1, NSWidth(bounds), 1));
-
-    NSBezierPath *profilePanel = [NSBezierPath bezierPathWithRoundedRect:NSMakeRect(18, 76, NSWidth(bounds) - 36, 44) xRadius:12 yRadius:12];
-    [[NSColor colorWithCalibratedWhite:1.0 alpha:0.42] setFill];
-    [profilePanel fill];
-    [[NSColor colorWithCalibratedWhite:0.42 alpha:0.20] setStroke];
-    profilePanel.lineWidth = 1;
-    [profilePanel stroke];
-
-    NSBezierPath *healthPanel = [NSBezierPath bezierPathWithRoundedRect:NSMakeRect(18, 130, NSWidth(bounds) - 36, 116) xRadius:12 yRadius:12];
-    [[NSColor colorWithCalibratedWhite:1.0 alpha:0.42] setFill];
-    [healthPanel fill];
-    [[NSColor colorWithCalibratedWhite:0.42 alpha:0.20] setStroke];
-    healthPanel.lineWidth = 1;
-    [healthPanel stroke];
-
-    NSBezierPath *panel = [NSBezierPath bezierPathWithRoundedRect:NSMakeRect(18, 260, NSWidth(bounds) - 36, 292) xRadius:12 yRadius:12];
-    [[NSColor colorWithCalibratedWhite:1.0 alpha:0.54] setFill];
-    [panel fill];
-    [[NSColor colorWithCalibratedWhite:0.42 alpha:0.24] setStroke];
-    panel.lineWidth = 1;
-    [panel stroke];
-
-    NSBezierPath *schedulePanel = [NSBezierPath bezierPathWithRoundedRect:NSMakeRect(18, 562, NSWidth(bounds) - 36, 106) xRadius:12 yRadius:12];
-    [[NSColor colorWithCalibratedWhite:1.0 alpha:0.42] setFill];
-    [schedulePanel fill];
-    [[NSColor colorWithCalibratedWhite:0.42 alpha:0.20] setStroke];
-    [schedulePanel stroke];
+    CGFloat width = NSWidth(bounds) - 36;
+    GDTDrawGroupBox(NSMakeRect(18, 76, width, 44));
+    GDTDrawGroupBox(NSMakeRect(18, 130, width, 116));
+    GDTDrawGroupBox(NSMakeRect(18, 260, width, 292));
+    GDTDrawGroupBox(NSMakeRect(18, 562, width, 106));
 }
 
 @end
@@ -1055,6 +900,8 @@ static NSArray<NSDictionary<NSString *, NSString *> *> *DiscoverBonjourStorage(v
 @property(nonatomic, copy) void (^settingsHandler)(void);
 @property(nonatomic, copy) void (^restoreHandler)(void);
 @property(nonatomic, strong) NSTextField *statusSymbolLabel;
+@property(nonatomic, strong) NSImageView *statusIconView;
+@property(nonatomic, strong) NSTextField *titleLabel;
 @property(nonatomic, strong) NSTextField *subtitleLabel;
 @property(nonatomic, strong) NSTextField *lastRunCaptionLabel;
 @property(nonatomic, strong) NSTextField *lastRunValueLabel;
@@ -1084,8 +931,21 @@ static NSArray<NSDictionary<NSString *, NSString *> *> *DiscoverBonjourStorage(v
 @property(nonatomic, strong) NSTextField *historyCaptionLabel;
 @property(nonatomic, strong) NSMutableArray<NSView *> *historyLabels;
 @property(nonatomic, strong) NSMutableSet<NSString *> *expandedHistoryKeys;
+/// YES while a backup runs and the status card shows its progress rows.
+@property(nonatomic, readonly) BOOL progressExpanded;
 - (CGFloat)historyHeight;
+- (CGFloat)preferredHeight;
 - (void)toggleHistoryRowAtIndex:(NSUInteger)index;
+@end
+
+// The overview is compact while idle. While a backup runs the status card
+// grows by the progress rows, and everything below moves down with it.
+static const CGFloat GDTOverviewIdleHeight = 464.0;
+static const CGFloat GDTOverviewProgressHeight = 56.0;
+static const CGFloat GDTStatusCardIdleHeight = 104.0;
+
+@interface TigerOverviewView () <GDTAppearanceAware>
+@property(nonatomic, readwrite) BOOL progressExpanded;
 @end
 
 @implementation TigerOverviewView
@@ -1116,26 +976,33 @@ static NSArray<NSDictionary<NSString *, NSString *> *> *DiscoverBonjourStorage(v
     }
 
     self.wantsLayer = YES;
-    NSColor *ink = [NSColor colorWithCalibratedWhite:0.13 alpha:1.0];
-    NSColor *muted = [NSColor colorWithCalibratedWhite:0.38 alpha:1.0];
-    NSFont *captionFont = [NSFont fontWithName:@"Lucida Grande Bold" size:11] ?: [NSFont boldSystemFontOfSize:11];
-    NSFont *valueFont = [NSFont fontWithName:@"Lucida Grande" size:13] ?: [NSFont systemFontOfSize:13];
+    // Fonts, sizes and alignments per look are set in -gdt_applyAppearance.
+    NSColor *ink = NSColor.labelColor;
+    NSColor *muted = NSColor.secondaryLabelColor;
+    NSFont *captionFont = GDTFont(11, NSFontWeightSemibold);
+    NSFont *valueFont = GDTFont(13, NSFontWeightRegular);
 
-    NSTextField *title = [self overviewLabelWithFrame:NSMakeRect(28, 18, 420, 28)
-                                                 font:[NSFont fontWithName:@"Lucida Grande Bold" size:21] ?: [NSFont boldSystemFontOfSize:21]
-                                                color:ink];
-    title.stringValue = @"Google Drive Backup";
-    title.accessibilityLabel = title.stringValue;
-    [self addSubview:title];
+    self.titleLabel = [self overviewLabelWithFrame:NSMakeRect(28, 18, 420, 28)
+                                              font:GDTFont(21, NSFontWeightBold)
+                                             color:ink];
+    self.titleLabel.stringValue = @"Google Drive Backup";
+    self.titleLabel.accessibilityLabel = self.titleLabel.stringValue;
+    [self addSubview:self.titleLabel];
 
     self.subtitleLabel = [self overviewLabelWithFrame:NSMakeRect(29, 48, 500, 20)
-                                                  font:[NSFont fontWithName:@"Lucida Grande" size:12] ?: [NSFont systemFontOfSize:12]
+                                                  font:GDTFont(12, NSFontWeightRegular)
                                                  color:muted];
     [self addSubview:self.subtitleLabel];
 
+    // The picture shows the status; the glyph label beneath it stays the
+    // accessible element, so status never depends on color or image alone.
+    self.statusIconView = [[NSImageView alloc] initWithFrame:NSMakeRect(49, 109, 46, 46)];
+    self.statusIconView.imageScaling = NSImageScaleProportionallyUpOrDown;
+    self.statusIconView.accessibilityElement = NO;
+    [self addSubview:self.statusIconView];
     self.statusSymbolLabel = [self overviewLabelWithFrame:NSMakeRect(48, 108, 48, 48)
-                                                      font:[NSFont fontWithName:@"Lucida Grande Bold" size:31] ?: [NSFont boldSystemFontOfSize:31]
-                                                     color:ink];
+                                                      font:GDTFont(31, NSFontWeightBold)
+                                                     color:NSColor.clearColor];
     self.statusSymbolLabel.alignment = NSTextAlignmentCenter;
     [self addSubview:self.statusSymbolLabel];
 
@@ -1143,7 +1010,7 @@ static NSArray<NSDictionary<NSString *, NSString *> *> *DiscoverBonjourStorage(v
                                                         font:captionFont color:muted];
     [self addSubview:self.lastRunCaptionLabel];
     self.lastRunValueLabel = [self overviewLabelWithFrame:NSMakeRect(116, 118, 440, 26)
-                                                      font:[NSFont fontWithName:@"Lucida Grande Bold" size:18] ?: [NSFont boldSystemFontOfSize:18]
+                                                      font:GDTFont(18, NSFontWeightBold)
                                                      color:ink];
     [self addSubview:self.lastRunValueLabel];
     self.lastRunDetailLabel = [self overviewLabelWithFrame:NSMakeRect(116, 151, 440, 20)
@@ -1156,9 +1023,7 @@ static NSArray<NSDictionary<NSString *, NSString *> *> *DiscoverBonjourStorage(v
     self.progressPhaseLabel = [self overviewLabelWithFrame:NSMakeRect(116, 194, 110, 18)
                                                        font:valueFont color:muted];
     [self addSubview:self.progressPhaseLabel];
-    self.progressIndicator = [[NSProgressIndicator alloc]
-        initWithFrame:NSMakeRect(232, 196, 200, 14)];
-    self.progressIndicator.style = NSProgressIndicatorStyleBar;
+    self.progressIndicator = GDTMakeProgressBar(NSMakeRect(232, 196, 200, 14));
     self.progressIndicator.minValue = 0;
     self.progressIndicator.maxValue = 100;
     self.progressIndicator.accessibilityRole = NSAccessibilityProgressIndicatorRole;
@@ -1192,23 +1057,20 @@ static NSArray<NSDictionary<NSString *, NSString *> *> *DiscoverBonjourStorage(v
                                                       font:valueFont color:ink];
     [self addSubview:self.storageValueLabel];
 
-    self.settingsButton = [[NSButton alloc] initWithFrame:NSMakeRect(342, 368, 118, 30)];
-    self.settingsButton.bezelStyle = NSBezelStyleRounded;
+    self.settingsButton = GDTMakePushButton(NSMakeRect(342, 368, 118, 30));
     self.settingsButton.target = self;
     self.settingsButton.action = @selector(openSettings:);
     self.settingsButton.accessibilityRole = NSAccessibilityButtonRole;
     [self addSubview:self.settingsButton];
 
-    self.restoreButton = [[NSButton alloc] initWithFrame:NSMakeRect(214, 368, 118, 30)];
-    self.restoreButton.bezelStyle = NSBezelStyleRounded;
+    self.restoreButton = GDTMakePushButton(NSMakeRect(214, 368, 118, 30));
     self.restoreButton.target = self;
     self.restoreButton.action = @selector(openRestore:);
     self.restoreButton.accessibilityRole = NSAccessibilityButtonRole;
     [self addSubview:self.restoreButton];
 
-    self.backupButton = [[NSButton alloc] initWithFrame:NSMakeRect(470, 368, 124, 30)];
-    self.backupButton.bezelStyle = NSBezelStyleRounded;
-    self.backupButton.keyEquivalent = @"\r";
+    self.backupButton = GDTMakePushButton(NSMakeRect(470, 368, 124, 30));
+    GDTMakeDefaultButton(self.backupButton);
     self.backupButton.target = self;
     self.backupButton.action = @selector(startBackup:);
     self.backupButton.accessibilityRole = NSAccessibilityButtonRole;
@@ -1217,7 +1079,7 @@ static NSArray<NSDictionary<NSString *, NSString *> *> *DiscoverBonjourStorage(v
     self.restoreButton.nextKeyView = self.backupButton;
     self.backupButton.nextKeyView = self.settingsButton;
 
-    self.historyCaptionLabel = [self overviewLabelWithFrame:NSMakeRect(48, 390, 516, 19)
+    self.historyCaptionLabel = [self overviewLabelWithFrame:NSMakeRect(48, 334, 516, 19)
         font:captionFont color:muted];
     self.historyCaptionLabel.hidden = YES;
     [self addSubview:self.historyCaptionLabel];
@@ -1226,31 +1088,96 @@ static NSArray<NSDictionary<NSString *, NSString *> *> *DiscoverBonjourStorage(v
     self.destinationCaption = [self overviewLabelWithFrame:NSMakeRect(28, 394, 550, 20)
         font:captionFont color:ink];
     [self addSubview:self.destinationCaption];
-    self.destinationPopup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(24, 416, 420, 30)];
+    self.destinationPopup = GDTMakePopUpButton(NSMakeRect(24, 416, 420, 30));
     self.destinationPopup.autoenablesItems = NO;
     self.destinationPopup.target = self;
     self.destinationPopup.action = @selector(destinationChanged:);
     [self addSubview:self.destinationPopup];
     self.destinationHint = [self overviewLabelWithFrame:NSMakeRect(28, 448, 566, 20)
-        font:[NSFont systemFontOfSize:11] color:muted];
+        font:GDTFont(11, NSFontWeightRegular) color:muted];
     [self addSubview:self.destinationHint];
     self.restoreButton.nextKeyView = self.destinationPopup;
     self.destinationPopup.nextKeyView = self.backupButton;
-    for (NSView *field in @[self.nextRunCaptionLabel, self.nextRunValueLabel,
-            self.targetCaptionLabel, self.targetValueLabel,
-            self.storageCaptionLabel, self.storageValueLabel]) {
-        NSRect position = field.frame;
-        position.origin.y += 36;
-        field.frame = position;
-    }
-
     self.language = @"en";
     self.progressVisible = NO;
     self.progressPercent = -1.0;
     self.progressSummary = @"";
     self.progressDetail = @"";
     self.status = @"unknown";
+    [self gdt_applyAppearance];
     return self;
+}
+
+// Rows of the schedule group: Tiger puts right-aligned captions before
+// left-aligned values like a 2005 form; Modern lists the caption on the
+// left and the value on the right, like System Settings.
+- (void)layoutScheduleRows {
+    BOOL tiger = GDTIsTigerAppearance();
+    NSArray<NSArray<NSTextField *> *> *rows = @[
+        @[self.nextRunCaptionLabel, self.nextRunValueLabel],
+        @[self.targetCaptionLabel, self.targetValueLabel],
+        @[self.storageCaptionLabel, self.storageValueLabel]
+    ];
+    CGFloat y = 212.0 + [self progressExtra];
+    for (NSArray<NSTextField *> *row in rows) {
+        if (tiger) {
+            row[0].frame = NSMakeRect(34, y, 230, 19);
+            row[1].frame = NSMakeRect(272, y, 292, 19);
+        } else {
+            row[0].frame = NSMakeRect(44, y, 240, 19);
+            row[1].frame = NSMakeRect(292, y, 284, 19);
+        }
+        row[0].alignment = tiger ? NSTextAlignmentRight : NSTextAlignmentLeft;
+        row[1].alignment = tiger ? NSTextAlignmentLeft : NSTextAlignmentRight;
+        y += 41.0;
+    }
+}
+
+- (void)gdt_applyAppearance {
+    BOOL tiger = GDTIsTigerAppearance();
+    NSColor *ink = NSColor.labelColor;
+    NSColor *muted = NSColor.secondaryLabelColor;
+    // Tiger's header carries the drive picture left of the title.
+    self.titleLabel.frame = tiger ? NSMakeRect(84, 20, 420, 22) : NSMakeRect(28, 18, 420, 28);
+    self.subtitleLabel.frame = tiger ? NSMakeRect(85, 44, 500, 18) : NSMakeRect(29, 48, 500, 20);
+    self.titleLabel.font = GDTFont(tiger ? 17 : 22, NSFontWeightBold);
+    self.subtitleLabel.font = GDTFont(tiger ? 11 : 13, NSFontWeightRegular);
+
+    self.lastRunCaptionLabel.font = GDTFont(11, tiger ? NSFontWeightBold : NSFontWeightMedium);
+    self.lastRunCaptionLabel.textColor = muted;
+    self.lastRunValueLabel.font = GDTFont(tiger ? 15 : 20, tiger ? NSFontWeightBold : NSFontWeightSemibold);
+    self.lastRunDetailLabel.font = GDTFont(tiger ? 11 : 13, NSFontWeightRegular);
+    self.progressSummaryLabel.font = GDTFont(11, NSFontWeightSemibold);
+    for (NSTextField *label in @[self.progressPhaseLabel, self.progressPercentLabel,
+                                 self.progressDetailLabel]) {
+        label.font = GDTFont(tiger ? 11 : 12, NSFontWeightRegular);
+    }
+
+    for (NSTextField *caption in @[self.nextRunCaptionLabel, self.targetCaptionLabel,
+                                   self.storageCaptionLabel]) {
+        caption.font = GDTFont(tiger ? 12 : 13, NSFontWeightRegular);
+        caption.textColor = tiger ? muted : ink;
+    }
+    for (NSTextField *value in @[self.nextRunValueLabel, self.targetValueLabel,
+                                 self.storageValueLabel]) {
+        value.font = GDTFont(tiger ? 12 : 13, NSFontWeightRegular);
+        value.textColor = tiger ? ink : muted;
+    }
+    [self layoutScheduleRows];
+
+    self.historyCaptionLabel.font = GDTFont(tiger ? 11 : 12, tiger ? NSFontWeightBold : NSFontWeightSemibold);
+    self.historyCaptionLabel.textColor = tiger ? ink : muted;
+    self.destinationCaption.font = GDTFont(tiger ? 11 : 12, tiger ? NSFontWeightBold : NSFontWeightSemibold);
+    self.destinationCaption.textColor = tiger ? ink : muted;
+    self.destinationHint.font = GDTFont(11, NSFontWeightRegular);
+    for (NSButton *button in @[self.settingsButton, self.restoreButton, self.backupButton]) {
+        button.font = GDTFont(13, NSFontWeightRegular);
+    }
+    self.destinationPopup.font = GDTFont(13, NSFontWeightRegular);
+
+    [self setStatus:self.status ?: @"unknown"];
+    if (self.historyRows.count) [self rebuildHistory];
+    self.needsDisplay = YES;
 }
 
 - (void)setLanguage:(NSString *)language {
@@ -1261,8 +1188,7 @@ static NSArray<NSDictionary<NSString *, NSString *> *> *DiscoverBonjourStorage(v
     self.nextRunCaptionLabel.stringValue = T(_language, @"overviewNextRun");
     self.targetCaptionLabel.stringValue = GDTAdHocText(_language, @"automatic");
     self.storageCaptionLabel.stringValue = GDTAdHocText(_language, @"storage");
-    self.storageCaptionLabel.frame = NSMakeRect(48, 350, 230, 19);
-    self.storageValueLabel.frame = NSMakeRect(290, 348, 274, 22);
+    [self layoutScheduleRows];
     self.settingsButton.title = T(_language, @"overviewSettings");
     self.restoreButton.title = T(_language, @"restoreTitle");
     self.backupButton.title = T(_language, @"startBackup");
@@ -1286,21 +1212,57 @@ static NSArray<NSDictionary<NSString *, NSString *> *> *DiscoverBonjourStorage(v
     CGFloat settingsWidth = MAX(140.0, ceil(self.settingsButton.cell.cellSize.width + 18.0));
     CGFloat restoreWidth = MAX(140.0, ceil(self.restoreButton.cell.cellSize.width + 18.0));
     CGFloat rightEdge = NSWidth(self.bounds) - 26.0;
-    // The history sits between the status rows and the run controls; the
-    // controls move down by its height.
-    CGFloat offset = [self historyHeight];
-    self.destinationCaption.frame = NSMakeRect(28, 394 + offset, 550, 20);
-    self.destinationHint.frame = NSMakeRect(28, 448 + offset, 566, 20);
-    self.backupButton.frame = NSMakeRect(rightEdge - backupWidth, 416 + offset, backupWidth, 30);
-    self.destinationPopup.frame = NSMakeRect(24, 416 + offset, rightEdge - backupWidth - 34, 30);
-    self.restoreButton.frame = NSMakeRect(NSMinX(self.backupButton.frame) - 10.0 - restoreWidth,
-                                          476 + offset,
-                                          restoreWidth,
-                                          30);
-    self.settingsButton.frame = NSMakeRect(NSMinX(self.restoreButton.frame) - 10.0 - settingsWidth,
-                                           476 + offset,
-                                           settingsWidth,
-                                           30);
+    // The progress rows and the history sit above the run controls; the
+    // controls move down by their height.
+    CGFloat offset = [self progressExtra] + [self historyHeight];
+    self.historyCaptionLabel.frame = NSMakeRect(48, 334 + [self progressExtra], 516, 19);
+    self.destinationCaption.frame = NSMakeRect(28, 338 + offset, 550, 20);
+    self.destinationHint.frame = NSMakeRect(28, 392 + offset, 566, 20);
+    self.backupButton.frame = NSMakeRect(rightEdge - backupWidth, 360 + offset, backupWidth, 30);
+    self.destinationPopup.frame = NSMakeRect(24, 360 + offset, rightEdge - backupWidth - 34, 30);
+    // Setup and restore are a centered pair below the run controls.
+    CGFloat pairWidth = settingsWidth + 10.0 + restoreWidth;
+    CGFloat pairLeft = round((NSWidth(self.bounds) - pairWidth) / 2.0);
+    self.settingsButton.frame = NSMakeRect(pairLeft, 420 + offset, settingsWidth, 30);
+    self.restoreButton.frame = NSMakeRect(pairLeft + settingsWidth + 10.0, 420 + offset,
+                                          restoreWidth, 30);
+}
+
+- (CGFloat)progressExtra {
+    return self.progressExpanded ? GDTOverviewProgressHeight : 0.0;
+}
+
+- (CGFloat)preferredHeight {
+    return GDTOverviewIdleHeight + [self progressExtra] + [self historyHeight];
+}
+
+/// Gives the view its preferred height. As a window's content it resizes the
+/// window and keeps the window's top edge where it is on screen; the view is
+/// flipped, so everything keeps its distance from the top and nothing jumps.
+- (void)fitPreferredHeight {
+    CGFloat height = [self preferredHeight];
+    if (fabs(NSHeight(self.frame) - height) > 0.5) {
+        NSWindow *window = self.window;
+        if (window && window.contentView == self) {
+            NSRect frame = window.frame;
+            NSRect content = [window contentRectForFrameRect:frame];
+            CGFloat delta = height - NSHeight(content);
+            frame.size.height += delta;
+            frame.origin.y -= delta;
+            [window setFrame:frame display:YES animate:NO];
+        } else {
+            [self setFrameSize:NSMakeSize(NSWidth(self.frame), height)];
+        }
+    }
+    [self layoutActionButtons];
+    self.needsDisplay = YES;
+}
+
+- (void)setProgressExpanded:(BOOL)progressExpanded {
+    if (_progressExpanded == progressExpanded) return;
+    _progressExpanded = progressExpanded;
+    [self layoutScheduleRows];
+    [self rebuildHistory];
 }
 
 static const CGFloat GDTHistoryRowHeight = 40.0;
@@ -1347,16 +1309,17 @@ static const CGFloat GDTHistoryRunHeight = 17.0;
     [self.historyLabels removeAllObjects];
     self.historyCaptionLabel.hidden = rows.count == 0;
 
-    NSFont *titleFont = [NSFont fontWithName:@"Lucida Grande Bold" size:12] ?: [NSFont boldSystemFontOfSize:12];
-    NSFont *valueFont = [NSFont fontWithName:@"Lucida Grande" size:12] ?: [NSFont systemFontOfSize:12];
-    NSFont *smallFont = [NSFont fontWithName:@"Lucida Grande" size:11] ?: [NSFont systemFontOfSize:11];
-    NSColor *ink = [NSColor colorWithCalibratedWhite:0.13 alpha:1.0];
-    NSColor *muted = [NSColor colorWithCalibratedWhite:0.38 alpha:1.0];
-    NSColor *red = [NSColor colorWithCalibratedRed:0.70 green:0.10 blue:0.08 alpha:1.0];
-    NSColor *green = [NSColor colorWithCalibratedRed:0.12 green:0.48 blue:0.17 alpha:1.0];
-    NSColor *amber = [NSColor colorWithCalibratedRed:0.70 green:0.37 blue:0.03 alpha:1.0];
+    BOOL tiger = GDTIsTigerAppearance();
+    NSFont *titleFont = GDTFont(tiger ? 12 : 13, tiger ? NSFontWeightBold : NSFontWeightMedium);
+    NSFont *valueFont = GDTFont(tiger ? 12 : 13, NSFontWeightRegular);
+    NSFont *smallFont = GDTFont(11, NSFontWeightRegular);
+    NSColor *ink = NSColor.labelColor;
+    NSColor *muted = NSColor.secondaryLabelColor;
+    NSColor *red = GDTFailureColor();
+    NSColor *green = GDTSuccessColor();
+    NSColor *amber = GDTWarningColor();
     CGFloat right = NSWidth(self.bounds) - 26.0;
-    CGFloat y = 414.0;
+    CGFloat y = 358.0 + [self progressExtra];
     NSUInteger index = 0;
     for (NSDictionary<NSString *, id> *row in rows) {
         BOOL expanded = [self.expandedHistoryKeys containsObject:row[@"key"] ?: @""];
@@ -1374,14 +1337,14 @@ static const CGFloat GDTHistoryRunHeight = 17.0;
         // Line 2: device details, and a newer failed attempt in red.
         NSString *lastText = row[@"last"] ?: @"";
         CGFloat lastWidth = MIN(ceil([lastText sizeWithAttributes:@{NSFontAttributeName: valueFont}].width) + 6.0, 330.0);
-        NSTextField *lastLabel = [self overviewLabelWithFrame:NSMakeRect(right - lastWidth, y, lastWidth, 18)
-                                                         font:valueFont color:ink];
+        NSTextField *lastLabel = [self overviewLabelWithFrame:NSMakeRect(right - 10 - lastWidth, y, lastWidth, 18)
+                                                         font:valueFont color:tiger ? ink : muted];
         lastLabel.alignment = NSTextAlignmentRight;
         lastLabel.stringValue = lastText;
         NSString *failure = row[@"failure"] ?: @"";
         CGFloat failureWidth = failure.length
             ? MIN(ceil([failure sizeWithAttributes:@{NSFontAttributeName: smallFont}].width) + 6.0, 260.0) : 0.0;
-        NSTextField *failureLabel = [self overviewLabelWithFrame:NSMakeRect(right - failureWidth, y + 18, failureWidth, 16)
+        NSTextField *failureLabel = [self overviewLabelWithFrame:NSMakeRect(right - 10 - failureWidth, y + 18, failureWidth, 16)
                                                             font:smallFont color:red];
         failureLabel.alignment = NSTextAlignmentRight;
         failureLabel.stringValue = failure;
@@ -1393,7 +1356,7 @@ static const CGFloat GDTHistoryRunHeight = 17.0;
         title.stringValue = row[@"title"] ?: @"";
         title.toolTip = title.stringValue;
         NSTextField *subtitle = [self overviewLabelWithFrame:
-            NSMakeRect(64, y + 18, right - 64 - (failureWidth > 0 ? failureWidth + 10.0 : 0.0), 16)
+            NSMakeRect(64, y + 18, right - 74 - (failureWidth > 0 ? failureWidth + 10.0 : 0.0), 16)
                                                         font:smallFont color:muted];
         subtitle.lineBreakMode = NSLineBreakByTruncatingTail;
         subtitle.stringValue = row[@"subtitle"] ?: @"";
@@ -1435,38 +1398,24 @@ static const CGFloat GDTHistoryRunHeight = 17.0;
         index++;
     }
 
-    // Grow or shrink the window by the history height, keeping its top edge.
-    CGFloat height = 520.0 + [self historyHeight];
-    if (fabs(NSHeight(self.frame) - height) > 0.5) {
-        NSWindow *window = self.window;
-        if (window && window.contentView == self) {
-            NSRect frame = window.frame;
-            NSRect content = [window contentRectForFrameRect:frame];
-            CGFloat delta = height - NSHeight(content);
-            frame.size.height += delta;
-            frame.origin.y -= delta;
-            [window setFrame:frame display:YES animate:NO];
-        } else {
-            [self setFrameSize:NSMakeSize(NSWidth(self.frame), height)];
-        }
-    }
-    [self layoutActionButtons];
+    [self fitPreferredHeight];
 }
 
 - (void)setStatus:(NSString *)status {
     _status = [status copy] ?: @"unknown";
     NSDictionary<NSString *, NSArray *> *presentations = @{
-        @"success": @[@"✓", [NSColor colorWithCalibratedRed:0.12 green:0.48 blue:0.17 alpha:1.0], @"completed"],
-        @"failure": @[@"×", [NSColor colorWithCalibratedRed:0.70 green:0.10 blue:0.08 alpha:1.0], @"failed"],
-        @"cancelled": @[@"■", [NSColor colorWithCalibratedRed:0.70 green:0.37 blue:0.03 alpha:1.0], @"cancelled"],
-        @"running": @[@"↻", [NSColor colorWithCalibratedRed:0.05 green:0.32 blue:0.72 alpha:1.0], @"running"],
-        @"interrupted": @[@"!", [NSColor colorWithCalibratedRed:0.68 green:0.28 blue:0.02 alpha:1.0], @"overviewStatusInterrupted"],
-        @"unknown": @[@"?", [NSColor colorWithCalibratedWhite:0.38 alpha:1.0], @"overviewStatusUnknown"]
+        @"success": @[@"✓", @"completed"],
+        @"failure": @[@"×", @"failed"],
+        @"cancelled": @[@"■", @"cancelled"],
+        @"running": @[@"↻", @"running"],
+        @"interrupted": @[@"!", @"overviewStatusInterrupted"],
+        @"unknown": @[@"?", @"overviewStatusUnknown"]
     };
-    NSArray *presentation = presentations[_status] ?: presentations[@"unknown"];
+    NSString *known = presentations[_status] ? _status : @"unknown";
+    NSArray *presentation = presentations[known];
     self.statusSymbolLabel.stringValue = presentation[0];
-    self.statusSymbolLabel.textColor = presentation[1];
-    self.statusSymbolLabel.accessibilityLabel = T(self.language ?: @"en", presentation[2]);
+    self.statusIconView.image = GDTStatusImage(known, 46);
+    self.statusSymbolLabel.accessibilityLabel = T(self.language ?: @"en", presentation[1]);
     [self updateProgressPresentation];
 }
 
@@ -1524,6 +1473,8 @@ static const CGFloat GDTHistoryRunHeight = 17.0;
 
 - (void)updateProgressPresentation {
     BOOL visible = self.progressVisible && [self.status isEqualToString:@"running"];
+    // The layout changes only when a run starts or ends, not per update.
+    self.progressExpanded = visible;
     for (NSView *progressView in @[
         self.progressSummaryLabel, self.progressPhaseLabel, self.progressIndicator,
         self.progressPercentLabel, self.progressDetailLabel
@@ -1589,26 +1540,32 @@ static const CGFloat GDTHistoryRunHeight = 17.0;
 - (void)drawRect:(NSRect)dirtyRect {
     [super drawRect:dirtyRect];
     NSRect bounds = self.bounds;
-    NSGradient *background = [[NSGradient alloc] initWithColors:@[
-        [NSColor colorWithCalibratedWhite:0.98 alpha:1.0],
-        [NSColor colorWithCalibratedWhite:0.86 alpha:1.0]
-    ]];
-    [background drawInRect:bounds angle:-90];
-    [[NSColor colorWithCalibratedWhite:1.0 alpha:0.38] setFill];
-    for (CGFloat y = 72; y < NSHeight(bounds); y += 5) {
-        NSRectFill(NSMakeRect(0, y, NSWidth(bounds), 1));
+    BOOL tiger = GDTIsTigerAppearance();
+    GDTDrawWindowBackground(dirtyRect);
+    if (tiger) {
+        [GDTTigerDriveImage(56) drawInRect:NSMakeRect(22, 10, 56, 56) fromRect:NSZeroRect
+                                 operation:NSCompositingOperationSourceOver fraction:1.0
+                            respectFlipped:YES hints:nil];
     }
+    CGFloat extra = [self progressExtra];
+    GDTDrawGroupBox(NSMakeRect(24, 82, NSWidth(bounds) - 48, GDTStatusCardIdleHeight + extra));
+    NSRect schedule = NSMakeRect(24, 198 + extra, NSWidth(bounds) - 48, 128);
+    GDTDrawGroupBox(schedule);
+    GDTDrawGroupSeparator(schedule, 242.0 + extra);
+    GDTDrawGroupSeparator(schedule, 283.0 + extra);
 
-    for (NSValue *value in @[
-        [NSValue valueWithRect:NSMakeRect(24, 82, NSWidth(bounds) - 48, 160)],
-        [NSValue valueWithRect:NSMakeRect(24, 250, NSWidth(bounds) - 48, 132)]
-    ]) {
-        NSBezierPath *panel = [NSBezierPath bezierPathWithRoundedRect:value.rectValue xRadius:14 yRadius:14];
-        [[NSColor colorWithCalibratedWhite:1.0 alpha:0.68] setFill];
-        [panel fill];
-        [[NSColor colorWithCalibratedWhite:0.42 alpha:0.30] setStroke];
-        panel.lineWidth = 1;
-        [panel stroke];
+    if (self.historyRows.count) {
+        CGFloat top = 354.0 + extra;
+        NSMutableArray<NSNumber *> *edges = [NSMutableArray arrayWithObject:@(top)];
+        CGFloat y = top;
+        for (NSDictionary *row in self.historyRows) {
+            y += GDTHistoryRowHeight;
+            if ([self.expandedHistoryKeys containsObject:row[@"key"] ?: @""]) {
+                y += GDTHistoryRunHeight * [row[@"runs"] count] + 6.0;
+            }
+            [edges addObject:@(y)];
+        }
+        GDTDrawList(NSMakeRect(24, top, NSWidth(bounds) - 48, y - top), edges);
     }
 }
 
@@ -1661,16 +1618,18 @@ static const CGFloat GDTHistoryRunHeight = 17.0;
 
     NSTextField *heading = [NSTextField wrappingLabelWithString:
         T(language, @"backupNotificationFailureTitle")];
-    heading.font = [NSFont systemFontOfSize:17 weight:NSFontWeightSemibold];
+    heading.font = GDTFont(17, NSFontWeightSemibold);
     self.detailLabel = [NSTextField wrappingLabelWithString:T(language, @"retryCountdownDetail")];
-    self.detailLabel.font = [NSFont systemFontOfSize:13];
+    self.detailLabel.font = GDTFont(13, NSFontWeightRegular);
     self.countdownLabel = [NSTextField wrappingLabelWithString:@""];
     self.countdownLabel.alignment = NSTextAlignmentCenter;
     NSTextField *hint = [NSTextField wrappingLabelWithString:T(language, @"retryCountdownCloseHint")];
-    hint.font = [NSFont systemFontOfSize:11];
+    hint.font = GDTFont(11, NSFontWeightRegular);
     hint.textColor = NSColor.secondaryLabelColor;
-    NSButton *closeButton = [NSButton buttonWithTitle:T(language, @"retryCountdownClose")
-        target:self action:@selector(closeCountdown:)];
+    NSButton *closeButton = GDTMakePushButton(NSMakeRect(0, 0, 120, 30));
+    closeButton.title = T(language, @"retryCountdownClose");
+    closeButton.target = self;
+    closeButton.action = @selector(closeCountdown:);
     closeButton.keyEquivalent = @"\033";
 
     NSStackView *stack = [NSStackView stackViewWithViews:
@@ -1691,6 +1650,7 @@ static const CGFloat GDTHistoryRunHeight = 17.0;
         [hint.widthAnchor constraintEqualToAnchor:stack.widthAnchor]
     ]];
     [self updateForDate:NSDate.date];
+    GDTApplyAppearanceToWindow(self);
     [self.contentView layoutSubtreeIfNeeded];
     [self setContentSize:NSMakeSize(460, MAX(250, stack.fittingSize.height + 40))];
     NSRect visible = NSScreen.mainScreen.visibleFrame;
@@ -1710,8 +1670,9 @@ static const CGFloat GDTHistoryRunHeight = 17.0;
     // update only the display; the existing controller owns the actual retry.
     NSInteger seconds = (NSInteger)ceil(MAX(0, [self.retryDate timeIntervalSinceDate:now]));
     self.countdownLabel.font = seconds > 0
-        ? [NSFont monospacedDigitSystemFontOfSize:36 weight:NSFontWeightMedium]
-        : [NSFont systemFontOfSize:20 weight:NSFontWeightMedium];
+        ? (GDTIsTigerAppearance() ? GDTFont(36, NSFontWeightRegular)
+            : [NSFont monospacedDigitSystemFontOfSize:36 weight:NSFontWeightMedium])
+        : GDTFont(20, NSFontWeightMedium);
     self.countdownLabel.stringValue = seconds > 0
         ? [NSString stringWithFormat:@"%02ld:%02ld", (long)(seconds / 60), (long)(seconds % 60)]
         : T(self.language, @"retryCountdownDue");
@@ -1726,7 +1687,7 @@ static const CGFloat GDTHistoryRunHeight = 17.0;
 - (void)showRunning {
     [self.countdownTimer invalidate];
     self.countdownTimer = nil;
-    self.countdownLabel.font = [NSFont systemFontOfSize:20 weight:NSFontWeightMedium];
+    self.countdownLabel.font = GDTFont(20, NSFontWeightMedium);
     self.countdownLabel.stringValue = T(self.language, @"retryCountdownRunning");
     self.countdownLabel.accessibilityLabel = self.countdownLabel.stringValue;
     self.detailLabel.stringValue = T(self.language, @"retryCountdownRunningDetail");
@@ -1794,6 +1755,9 @@ static const CGFloat GDTHistoryRunHeight = 17.0;
 @property(nonatomic, strong) GDTSetupHealthChecker *setupHealthChecker;
 @property(nonatomic, strong) GDTProfileStore *profileStore;
 @property(nonatomic, strong) NSPopUpButton *profilePopup;
+@property(nonatomic, strong) NSPopUpButton *appearancePopup;
+@property(nonatomic) BOOL observingAppearance;
+@property(nonatomic) GDTAppearanceStyle appliedAppearance;
 @property(nonatomic, strong) NSButton *profileCreateButton;
 @property(nonatomic, strong) NSButton *profileRenameButton;
 @property(nonatomic, strong) NSButton *profileDeleteButton;
@@ -5880,7 +5844,7 @@ didReceiveNotificationResponse:(UNNotificationResponse *)response
     self.menubarOnlyMode = NO;
     [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
     [self buildMainMenu];
-    [NSApp setApplicationIconImage:CreateApplicationIcon()];
+    GDTApplyApplicationIcon();
     [self installStatusItemIfNeeded];
 
     if ([self.window.contentView isKindOfClass:TigerOverviewView.class]) {
@@ -5890,7 +5854,7 @@ didReceiveNotificationResponse:(UNNotificationResponse *)response
         return;
     }
 
-    NSSize size = NSMakeSize(620, 520);
+    NSSize size = NSMakeSize(620, GDTOverviewIdleHeight);
     NSRect screenFrame = NSScreen.mainScreen ? NSScreen.mainScreen.visibleFrame : NSMakeRect(0, 0, 1200, 800);
     NSPoint origin = NSMakePoint(NSMidX(screenFrame) - size.width / 2, NSMidY(screenFrame) - size.height / 2);
     self.window = [[NSWindow alloc] initWithContentRect:NSMakeRect(origin.x, origin.y, size.width, size.height)
@@ -5918,6 +5882,7 @@ didReceiveNotificationResponse:(UNNotificationResponse *)response
     };
     [self applyOverviewSnapshot:placeholder toView:content];
     content.historyRows = self.lastHistoryRows ?: @[];
+    GDTApplyAppearanceToWindow(self.window);
     [self.window makeFirstResponder:content.backupButton];
     [self.window makeKeyAndOrderFront:nil];
     [NSApp activateIgnoringOtherApps:YES];
@@ -6123,6 +6088,7 @@ didReceiveNotificationResponse:(UNNotificationResponse *)response
     self.restoreView.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
     self.restoreView.language = self.language ?: @"en";
     self.restoreWindow.contentView = self.restoreView;
+    GDTApplyAppearanceToWindow(self.restoreWindow);
 
     __weak typeof(self) weakSelf = self;
     self.restoreView.backHandler = ^{
@@ -6352,6 +6318,7 @@ didReceiveNotificationResponse:(UNNotificationResponse *)response
             [weakSelf saveDiagnosticsReport:report];
         };
         self.diagnosticsWindow.contentView = self.diagnosticsView;
+        GDTApplyAppearanceToWindow(self.diagnosticsWindow);
     }
     self.diagnosticsWindow.title = T(self.language ?: @"en", @"diagnosticsTitle");
     self.diagnosticsView.language = self.language ?: @"en";
@@ -6581,25 +6548,23 @@ didReceiveNotificationResponse:(UNNotificationResponse *)response
     label.drawsBackground = NO;
     label.editable = NO;
     label.selectable = NO;
-    label.font = [NSFont fontWithName:@"Lucida Grande" size:12] ?: [NSFont systemFontOfSize:12];
-    label.textColor = [NSColor colorWithCalibratedWhite:0.18 alpha:1.0];
+    label.font = GDTFont(12, NSFontWeightRegular);
+    label.textColor = NSColor.labelColor;
     return label;
 }
 
 - (NSTextField *)fieldWithFrame:(NSRect)frame {
-    NSTextField *field = [[NSTextField alloc] initWithFrame:frame];
-    field.font = [NSFont fontWithName:@"Lucida Grande" size:12] ?: [NSFont systemFontOfSize:12];
-    field.bezelStyle = NSTextFieldRoundedBezel;
+    NSTextField *field = GDTMakeTextField(frame);
+    field.font = GDTFont(12, NSFontWeightRegular);
     return field;
 }
 
 - (NSButton *)button:(NSString *)title frame:(NSRect)frame action:(SEL)action {
-    NSButton *button = [[NSButton alloc] initWithFrame:frame];
+    NSButton *button = GDTMakePushButton(frame);
     button.title = title ?: @"";
-    button.bezelStyle = NSBezelStyleRounded;
     button.target = self;
     button.action = action;
-    button.font = [NSFont fontWithName:@"Lucida Grande" size:12] ?: [NSFont systemFontOfSize:12];
+    button.font = GDTFont(12, NSFontWeightRegular);
     return button;
 }
 
@@ -6720,6 +6685,102 @@ didReceiveNotificationResponse:(UNNotificationResponse *)response
     self.profileDeleteButton.enabled = self.profileStore.profiles.count > 1;
 }
 
+#pragma mark - Appearance
+
+- (void)installAppearanceControlInContentView:(NSView *)contentView {
+    NSString *language = self.language ?: @"en";
+    NSTextField *label = [self label:T(language, @"appearanceSetting")
+                               frame:NSMakeRect(362, 22, 106, 20)];
+    label.alignment = NSTextAlignmentRight;
+    label.accessibilityElement = NO;
+    [contentView addSubview:label];
+
+    self.appearancePopup = GDTMakePopUpButton(NSMakeRect(474, 18, 152, 28));
+    NSArray<NSArray *> *items = @[
+        @[T(language, @"appearanceModern"), @(GDTAppearanceStyleModern)],
+        @[T(language, @"appearanceTiger"), @(GDTAppearanceStyleTiger)]
+    ];
+    for (NSArray *item in items) {
+        [self.appearancePopup addItemWithTitle:item[0]];
+        self.appearancePopup.lastItem.representedObject = item[1];
+        if ([item[1] integerValue] == GDTCurrentAppearance()) {
+            [self.appearancePopup selectItem:self.appearancePopup.lastItem];
+        }
+    }
+    self.appearancePopup.target = self;
+    self.appearancePopup.action = @selector(appearanceSelectionChanged:);
+    self.appearancePopup.accessibilityLabel = T(language, @"appearanceSetting");
+    [contentView addSubview:self.appearancePopup];
+}
+
+- (void)appearanceSelectionChanged:(id)sender {
+    (void)sender;
+    NSNumber *style = self.appearancePopup.selectedItem.representedObject;
+    if (![style isKindOfClass:NSNumber.class] || style.integerValue == GDTCurrentAppearance()) return;
+    GDTSetAppearance((GDTAppearanceStyle)style.integerValue);
+}
+
+- (void)startObservingAppearance {
+    if (self.observingAppearance) return;
+    self.observingAppearance = YES;
+    self.appliedAppearance = GDTCurrentAppearance();
+    [NSNotificationCenter.defaultCenter addObserver:self
+                                           selector:@selector(appearanceDidChange:)
+                                               name:GDTAppearanceDidChangeNotification
+                                             object:nil];
+    // The setup window can run in its own process; key-value observing of
+    // the defaults also reports a change made there.
+    [NSUserDefaults.standardUserDefaults addObserver:self
+                                          forKeyPath:GDTAppearanceDefaultsKey
+                                             options:0
+                                             context:NULL];
+}
+
+- (void)observeValueForKeyPath:(NSString *)keyPath ofObject:(id)object
+                        change:(NSDictionary<NSKeyValueChangeKey, id> *)change
+                       context:(void *)context {
+    if (object == NSUserDefaults.standardUserDefaults &&
+        [keyPath isEqualToString:GDTAppearanceDefaultsKey]) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self appearanceDidChange:nil];
+        });
+        return;
+    }
+    [super observeValueForKeyPath:keyPath ofObject:object change:change context:context];
+}
+
+- (void)appearanceDidChange:(NSNotification *)notification {
+    (void)notification;
+    if (self.appliedAppearance == GDTCurrentAppearance()) return;
+    [self applyAppearanceToOpenWindows];
+}
+
+/// Restyles every open window in place, so the setup form keeps unsaved
+/// input while the look changes.
+- (void)applyAppearanceToOpenWindows {
+    self.appliedAppearance = GDTCurrentAppearance();
+    if (NSApp.activationPolicy == NSApplicationActivationPolicyRegular) {
+        GDTApplyApplicationIcon();
+    }
+    for (NSWindow *window in NSApp.windows) {
+        GDTApplyAppearanceToWindow(window);
+    }
+    for (NSMenuItem *item in self.appearancePopup.itemArray) {
+        if ([item.representedObject integerValue] == self.appliedAppearance) {
+            [self.appearancePopup selectItem:item];
+        }
+    }
+}
+
+- (void)dealloc {
+    if (_observingAppearance) {
+        [NSUserDefaults.standardUserDefaults removeObserver:self forKeyPath:GDTAppearanceDefaultsKey];
+        [NSNotificationCenter.defaultCenter removeObserver:self
+                                                      name:GDTAppearanceDidChangeNotification
+                                                    object:nil];
+    }
+}
+
 - (void)installProfileControlsInContentView:(NSView *)contentView {
     NSTextField *label = [self label:T(self.language ?: @"en", @"profileLabel")
                                 frame:NSMakeRect(34, 88, 124, 22)];
@@ -6727,7 +6788,7 @@ didReceiveNotificationResponse:(UNNotificationResponse *)response
     label.accessibilityLabel = label.stringValue;
     [contentView addSubview:label];
 
-    self.profilePopup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(164, 84, 300, 28)];
+    self.profilePopup = GDTMakePopUpButton(NSMakeRect(164, 84, 300, 28));
     self.profilePopup.target = self;
     self.profilePopup.action = @selector(profileSelectionChanged:);
     self.profilePopup.accessibilityRole = NSAccessibilityPopUpButtonRole;
@@ -6982,7 +7043,7 @@ didReceiveNotificationResponse:(UNNotificationResponse *)response
 - (void)showSetupWindow {
     [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
     [self buildMainMenu];
-    [NSApp setApplicationIconImage:CreateApplicationIcon()];
+    GDTApplyApplicationIcon();
 
     if (self.setupWindow) {
         [self.setupWindow deminiaturize:nil];
@@ -7021,15 +7082,16 @@ didReceiveNotificationResponse:(UNNotificationResponse *)response
     [self loadConfiguredAPFSIdentityFromConfig:config];
 
     NSTextField *title = [self label:@"Google Drive Backup" frame:NSMakeRect(26, 16, 300, 22)];
-    title.font = [NSFont fontWithName:@"Lucida Grande Bold" size:17] ?: [NSFont boldSystemFontOfSize:17];
+    title.font = GDTFont(17, NSFontWeightBold);
     [content addSubview:title];
 
-    NSTextField *subtitle = [self label:T(self.language, @"setupTitle") frame:NSMakeRect(26, 39, 420, 18)];
-    subtitle.textColor = [NSColor colorWithCalibratedWhite:0.36 alpha:1.0];
+    NSTextField *subtitle = [self label:T(self.language, @"setupTitle") frame:NSMakeRect(26, 39, 330, 18)];
+    subtitle.textColor = NSColor.secondaryLabelColor;
     [content addSubview:subtitle];
+    [self installAppearanceControlInContentView:content];
 
     [content addSubview:[self label:T(self.language, @"targetType") frame:NSMakeRect(34, 276, 124, 22)]];
-    self.targetPopup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(164, 272, 170, 28)];
+    self.targetPopup = GDTMakePopUpButton(NSMakeRect(164, 272, 170, 28));
     [self.targetPopup addItemWithTitle:T(self.language, @"externalVolume")];
     self.targetPopup.lastItem.representedObject = @"apfs";
     [self.targetPopup addItemWithTitle:T(self.language, @"nas")];
@@ -7048,7 +7110,7 @@ didReceiveNotificationResponse:(UNNotificationResponse *)response
     [content addSubview:self.destinationPreviewField];
 
     [content addSubview:[self label:T(self.language, @"encryptionLabel") frame:NSMakeRect(34, 342, 124, 22)]];
-    self.encryptionPopup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(164, 338, 190, 28)];
+    self.encryptionPopup = GDTMakePopUpButton(NSMakeRect(164, 338, 190, 28));
     NSArray<NSArray<NSString *> *> *encryptionItems = @[
         @[T(self.language, @"encryptionNone"), @"none"],
         @[T(self.language, @"encryptionAPFS"), @"apfs"],
@@ -7077,7 +7139,7 @@ didReceiveNotificationResponse:(UNNotificationResponse *)response
 
     NSMutableArray<NSView *> *nasViews = [NSMutableArray array];
     [nasViews addObject:[self label:T(self.language, @"mountedNas") frame:NSMakeRect(34, 376, 124, 22)]];
-    self.mountedNasPopup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(164, 372, 300, 28)];
+    self.mountedNasPopup = GDTMakePopUpButton(NSMakeRect(164, 372, 300, 28));
     self.mountedNasPopup.target = self;
     self.mountedNasPopup.action = @selector(selectMountedNAS:);
     [nasViews addObject:self.mountedNasPopup];
@@ -7109,7 +7171,7 @@ didReceiveNotificationResponse:(UNNotificationResponse *)response
         field.accessibilityHelp = field.toolTip;
     }
 
-    self.discoveredNasPopup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(164, 518, 300, 28)];
+    self.discoveredNasPopup = GDTMakePopUpButton(NSMakeRect(164, 518, 300, 28));
     [self.discoveredNasPopup addItemWithTitle:T(self.language ?: @"en", @"discoveredNasPlaceholder")];
     self.discoveredNasPopup.target = self;
     self.discoveredNasPopup.action = @selector(selectDiscoveredNAS:);
@@ -7124,7 +7186,7 @@ didReceiveNotificationResponse:(UNNotificationResponse *)response
     self.nasSetupViews = nasViews;
 
     [content addSubview:[self label:T(self.language, @"schedule") frame:NSMakeRect(34, 580, 124, 22)]];
-    self.schedulePopup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(164, 576, 300, 28)];
+    self.schedulePopup = GDTMakePopUpButton(NSMakeRect(164, 576, 300, 28));
     NSArray<NSArray<NSString *> *> *scheduleItems = @[
         @[T(self.language, @"scheduleManual"), @"manual"],
         @[T(self.language, @"scheduleLogin"), @"login"],
@@ -7142,8 +7204,7 @@ didReceiveNotificationResponse:(UNNotificationResponse *)response
     self.schedulePopup.action = @selector(setupControlChanged:);
     [content addSubview:self.schedulePopup];
 
-    self.notificationCheckbox = [[NSButton alloc] initWithFrame:NSMakeRect(164, 608, 440, 24)];
-    self.notificationCheckbox.buttonType = NSButtonTypeSwitch;
+    self.notificationCheckbox = GDTMakeCheckbox(NSMakeRect(164, 608, 440, 24));
     self.notificationCheckbox.title = T(self.language, @"notifyBackupFailures");
     self.notificationCheckbox.state = [config[@"GDRIVE_BACKUP_NOTIFY_FAILURES"] isEqualToString:@"0"]
         ? NSControlStateValueOff : NSControlStateValueOn;
@@ -7152,9 +7213,7 @@ didReceiveNotificationResponse:(UNNotificationResponse *)response
     self.notificationCheckbox.accessibilityLabel = self.notificationCheckbox.title;
     [content addSubview:self.notificationCheckbox];
 
-    self.successNotificationCheckbox = [[NSButton alloc]
-        initWithFrame:NSMakeRect(164, 636, 440, 24)];
-    self.successNotificationCheckbox.buttonType = NSButtonTypeSwitch;
+    self.successNotificationCheckbox = GDTMakeCheckbox(NSMakeRect(164, 636, 440, 24));
     self.successNotificationCheckbox.title = T(self.language, @"notifyBackupSuccesses");
     self.successNotificationCheckbox.state =
         [config[@"GDRIVE_BACKUP_NOTIFY_SUCCESSES"] isEqualToString:@"1"]
@@ -7167,7 +7226,7 @@ didReceiveNotificationResponse:(UNNotificationResponse *)response
     [self updateNotificationControlAvailability];
 
     self.statusField = [self label:T(self.language, @"statusReady") frame:NSMakeRect(26, 678, 270, 20)];
-    self.statusField.textColor = [NSColor colorWithCalibratedWhite:0.36 alpha:1.0];
+    self.statusField.textColor = NSColor.secondaryLabelColor;
     [content addSubview:self.statusField];
 
     NSButton *saveButton = [self button:T(self.language, @"save") frame:NSMakeRect(312, 673, 88, 30) action:@selector(saveSetup:)];
@@ -7181,6 +7240,7 @@ didReceiveNotificationResponse:(UNNotificationResponse *)response
     [content addSubview:self.setupBackupButton];
     [self updateNASSetupVisibility];
     [self updateSetupActionAvailability];
+    GDTApplyAppearanceToWindow(self.setupWindow);
 
     [self.setupWindow makeKeyAndOrderFront:nil];
     [NSApp activateIgnoringOtherApps:YES];
@@ -7987,6 +8047,7 @@ didReceiveNotificationResponse:(UNNotificationResponse *)response
 }
 
 - (void)applicationDidFinishLaunching:(NSNotification *)notification {
+    [self startObservingAppearance];
     self.reduceMotion = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
     self.voiceOverEnabled = NSWorkspace.sharedWorkspace.isVoiceOverEnabled;
     [NSWorkspace.sharedWorkspace.notificationCenter
@@ -8019,7 +8080,7 @@ didReceiveNotificationResponse:(UNNotificationResponse *)response
                selector:@selector(refreshOverviewStatus:)
                    name:NSWorkspaceDidWakeNotification
                  object:nil];
-        [NSApp setApplicationIconImage:CreateApplicationIcon()];
+        GDTApplyApplicationIcon();
         [NSApp setActivationPolicy:self.menubarOnlyMode
             ? NSApplicationActivationPolicyAccessory
             : NSApplicationActivationPolicyRegular];
@@ -8075,7 +8136,7 @@ didReceiveNotificationResponse:(UNNotificationResponse *)response
         }
     }
 
-    [NSApp setApplicationIconImage:CreateApplicationIcon()];
+    GDTApplyApplicationIcon();
     [NSApp setActivationPolicy:self.progressForegroundMode
         ? NSApplicationActivationPolicyRegular : NSApplicationActivationPolicyAccessory];
 
@@ -8114,6 +8175,7 @@ didReceiveNotificationResponse:(UNNotificationResponse *)response
         [weakSelf requestCancelBackup:nil];
     };
     self.window.contentView = contentView;
+    GDTApplyAppearanceToWindow(self.window);
     self.window.alphaValue = 0;
     if ([self shouldActivateStatusWindow]) {
         [self.window makeKeyAndOrderFront:nil];

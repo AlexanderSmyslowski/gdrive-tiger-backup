@@ -207,7 +207,8 @@ for source in \
   DiagnosticsSupport.m \
   DiagnosticsView.m \
   UpdateSupport.m \
-  NetworkMountSupport.m; do
+  NetworkMountSupport.m \
+  AppearanceSupport.m; do
   check_contains "$ROOT/install.sh" "macos/GDriveBackupTiger/$source" \
     "source installer links $source"
 done

@@ -1,8 +1,9 @@
 #import "RestoreBrowserView.h"
 
+#import "AppearanceSupport.h"
 #import "Localization.h"
 
-@interface GDTRestoreBrowserView ()
+@interface GDTRestoreBrowserView () <GDTAppearanceAware>
 @property(nonatomic, strong) NSTextField *titleLabel;
 @property(nonatomic, strong) NSTextField *subtitleLabel;
 @property(nonatomic, strong) NSTextField *pathLabel;
@@ -56,8 +57,7 @@ static NSString *GDTRestoreDisplayPath(NSString *path, NSString *language) {
 }
 
 - (NSButton *)buttonWithAction:(SEL)action {
-    NSButton *button = [[NSButton alloc] initWithFrame:NSMakeRect(0, 0, 120, 30)];
-    button.bezelStyle = NSBezelStyleRounded;
+    NSButton *button = GDTMakePushButton(NSMakeRect(0, 0, 120, 30));
     button.target = self;
     button.action = action;
     button.accessibilityRole = NSAccessibilityButtonRole;
@@ -80,29 +80,29 @@ static NSString *GDTRestoreDisplayPath(NSString *path, NSString *language) {
         return nil;
     }
     self.wantsLayer = YES;
-    NSColor *ink = [NSColor colorWithCalibratedWhite:0.13 alpha:1.0];
-    NSColor *muted = [NSColor colorWithCalibratedWhite:0.36 alpha:1.0];
+    NSColor *ink = NSColor.labelColor;
+    NSColor *muted = NSColor.secondaryLabelColor;
     self.titleLabel = [self labelWithFrame:NSZeroRect
-                                      font:[NSFont boldSystemFontOfSize:21] color:ink];
+                                      font:GDTFont(21, NSFontWeightBold) color:ink];
     self.titleLabel.selectable = NO;
     [self addSubview:self.titleLabel];
     self.subtitleLabel = [self labelWithFrame:NSZeroRect
-                                         font:[NSFont systemFontOfSize:12] color:muted];
+                                         font:GDTFont(12, NSFontWeightRegular) color:muted];
     self.subtitleLabel.selectable = NO;
     [self addSubview:self.subtitleLabel];
     self.pathLabel = [self labelWithFrame:NSZeroRect
-                                     font:[NSFont boldSystemFontOfSize:12] color:ink];
+                                     font:GDTFont(12, NSFontWeightSemibold) color:ink];
     [self addSubview:self.pathLabel];
     self.itemsHeadingLabel = [self labelWithFrame:NSZeroRect
-                                             font:[NSFont boldSystemFontOfSize:11] color:muted];
+                                             font:GDTFont(11, NSFontWeightSemibold) color:muted];
     self.itemsHeadingLabel.selectable = NO;
     [self addSubview:self.itemsHeadingLabel];
     self.versionsHeadingLabel = [self labelWithFrame:NSZeroRect
-                                                font:[NSFont boldSystemFontOfSize:11] color:muted];
+                                                font:GDTFont(11, NSFontWeightSemibold) color:muted];
     self.versionsHeadingLabel.selectable = NO;
     [self addSubview:self.versionsHeadingLabel];
 
-    self.itemsTable = [[NSTableView alloc] initWithFrame:NSZeroRect];
+    self.itemsTable = GDTMakeTableView(NSZeroRect);
     self.itemsTable.headerView = [[NSTableHeaderView alloc] initWithFrame:NSZeroRect];
     self.itemsTable.rowHeight = 24;
     self.itemsTable.usesAlternatingRowBackgroundColors = YES;
@@ -118,7 +118,7 @@ static NSString *GDTRestoreDisplayPath(NSString *path, NSString *language) {
     self.itemsScrollView = [self scrollViewForTable:self.itemsTable];
     [self addSubview:self.itemsScrollView];
 
-    self.versionsTable = [[NSTableView alloc] initWithFrame:NSZeroRect];
+    self.versionsTable = GDTMakeTableView(NSZeroRect);
     self.versionsTable.headerView = [[NSTableHeaderView alloc] initWithFrame:NSZeroRect];
     self.versionsTable.rowHeight = 24;
     self.versionsTable.usesAlternatingRowBackgroundColors = YES;
@@ -139,12 +139,12 @@ static NSString *GDTRestoreDisplayPath(NSString *path, NSString *language) {
     [self addSubview:self.versionsScrollView];
 
     self.statusLabel = [self labelWithFrame:NSZeroRect
-                                       font:[NSFont systemFontOfSize:11] color:muted];
+                                       font:GDTFont(11, NSFontWeightRegular) color:muted];
     [self addSubview:self.statusLabel];
     self.backButton = [self buttonWithAction:@selector(goBack:)];
     self.openButton = [self buttonWithAction:@selector(openSelectedFolder:)];
     self.restoreButton = [self buttonWithAction:@selector(restoreSelectedVersion:)];
-    self.restoreButton.keyEquivalent = @"\r";
+    GDTMakeDefaultButton(self.restoreButton);
     self.revealButton = [self buttonWithAction:@selector(revealRestoredFile:)];
     self.revealButton.hidden = YES;
     for (NSButton *button in @[self.backButton, self.openButton, self.revealButton, self.restoreButton]) {
@@ -160,7 +160,22 @@ static NSString *GDTRestoreDisplayPath(NSString *path, NSString *language) {
     self.versions = @[];
     self.currentRelativePath = @"";
     self.language = @"en";
+    [self gdt_applyAppearance];
     return self;
+}
+
+- (void)gdt_applyAppearance {
+    BOOL tiger = GDTIsTigerAppearance();
+    self.titleLabel.font = GDTFont(tiger ? 17 : 21, NSFontWeightBold);
+    self.subtitleLabel.font = GDTFont(tiger ? 11 : 12, NSFontWeightRegular);
+    for (NSTableView *table in @[self.itemsTable, self.versionsTable]) {
+        for (NSTableColumn *column in table.tableColumns) {
+            [column.dataCell setFont:GDTFont(tiger ? 12 : 13, NSFontWeightRegular)];
+            column.headerCell.font = GDTFont(11, NSFontWeightRegular);
+        }
+        [table reloadData];
+    }
+    self.needsDisplay = YES;
 }
 
 - (void)layout {
@@ -379,17 +394,18 @@ static NSString *GDTRestoreDisplayPath(NSString *path, NSString *language) {
 
 - (void)drawRect:(NSRect)dirtyRect {
     [super drawRect:dirtyRect];
-    NSGradient *background = [[NSGradient alloc] initWithColors:@[
-        [NSColor colorWithCalibratedWhite:0.98 alpha:1.0],
-        [NSColor colorWithCalibratedWhite:0.87 alpha:1.0]
-    ]];
-    [background drawInRect:self.bounds angle:-90];
-    [[NSColor colorWithCalibratedWhite:1.0 alpha:0.34] setFill];
-    for (CGFloat y = 78.0; y < NSHeight(self.bounds); y += 5.0) {
-        NSRectFill(NSMakeRect(0, y, NSWidth(self.bounds), 1.0));
+    GDTDrawWindowBackground(dirtyRect);
+    [(GDTIsTigerAppearance() ? [NSColor colorWithWhite:0.60 alpha:1.0] : NSColor.separatorColor) setFill];
+    NSRectFillUsingOperation(NSMakeRect(0, 76.0, NSWidth(self.bounds), 1.0), NSCompositingOperationSourceOver);
+    if (GDTIsTigerAppearance()) {
+        [[NSColor colorWithWhite:1.0 alpha:0.7] setFill];
+        NSRectFill(NSMakeRect(0, 77.0, NSWidth(self.bounds), 1.0));
+        // Tiger lists sit in a plain gray frame.
+        [[NSColor colorWithWhite:0.56 alpha:1.0] setFill];
+        for (NSScrollView *scrollView in @[self.itemsScrollView, self.versionsScrollView]) {
+            NSFrameRect(NSInsetRect(scrollView.frame, -1, -1));
+        }
     }
-    [[NSColor colorWithCalibratedWhite:0.42 alpha:0.26] setFill];
-    NSRectFill(NSMakeRect(0, 76.0, NSWidth(self.bounds), 1.0));
 }
 
 @end
