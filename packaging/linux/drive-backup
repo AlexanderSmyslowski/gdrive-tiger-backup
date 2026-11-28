@@ -14,6 +14,14 @@
 set -euo pipefail
 
 SHARE_DIR="${DRIVE_BACKUP_SHARE_DIR:-$HOME/.local/share/drive-backup}"
+if [[ -z "${DRIVE_BACKUP_SHARE_DIR:-}" && ! -x "$SHARE_DIR/bin/backup-google-drive.sh" ]]; then
+  SHARE_DIR=/usr/share/drive-backup
+  # Resolve the system layout relative to the command in a staged package too.
+  command_path="$(readlink -f -- "${BASH_SOURCE[0]}")"
+  if [[ "$command_path" == */usr/bin/drive-backup ]]; then
+    SHARE_DIR="${command_path%/bin/drive-backup}/share/drive-backup"
+  fi
+fi
 ENGINE="$SHARE_DIR/bin/backup-google-drive.sh"
 CONFIG_DIR="${GDRIVE_BACKUP_CONFIG_DIR:-$HOME/.config/drive-backup}"
 CONFIG_FILE="$CONFIG_DIR/config"

@@ -440,6 +440,7 @@ clang -fobjc-arc -Wall -Wextra -mmacosx-version-min=13.0 \
   "$ROOT/macos/GDriveBackupTiger/UpdateSupport.m" \
   "$ROOT/macos/GDriveBackupTiger/NetworkMountSupport.m" \
   "$ROOT/macos/GDriveBackupTiger/Localization.m" \
+  "$ROOT/macos/GDriveBackupTiger/AppearanceSupport.m" \
   -o "$APP_CONTENTS/MacOS/GDriveBackupTiger"
 
 ICON_WORK="$(mktemp -d "${TMPDIR:-/tmp}/gdrive-tiger-icon.XXXXXX")"

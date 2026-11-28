@@ -35,9 +35,44 @@ Debian / Ubuntu: `sudo apt install jq util-linux diffutils`, and rclone from
 
 ## Install
 
+### Arch / Omarchy (AUR)
+
+Once the package is published to the AUR, install it with:
+
+```bash
+yay -S drive-backup
+drive-backup agent    # or by hand: drive-backup setup
+```
+
+The package installs under `/usr`. Setup, configuration, history and the
+systemd timer remain per user. An existing home installation's engine and
+systemd units take priority. To switch to the package, run
+`packaging/linux/install.sh --uninstall` from the unpacked release or source
+tree. To keep the daily schedule, run `systemctl --user enable --now drive-backup.timer`
+afterward. Your configuration, history and backups are kept.
+
+### User-level install
+
+From a release, on any Linux with systemd (releases after v2.10.0 carry
+`drive-backup-linux-<version>.tar.gz`; set `v` to the number of the
+[latest release](https://github.com/AlexanderSmyslowski/gdrive-tiger-backup/releases/latest)):
+
+```bash
+v=X.Y.Z
+base=https://github.com/AlexanderSmyslowski/gdrive-tiger-backup/releases/download/v$v
+curl -fLO "$base/drive-backup-linux-$v.tar.gz"
+curl -fLO "$base/SHA256SUMS.txt"
+sha256sum -c --ignore-missing SHA256SUMS.txt
+tar -xzf "drive-backup-linux-$v.tar.gz"
+"drive-backup-$v/packaging/linux/install.sh"
+drive-backup agent    # or by hand: drive-backup setup
+```
+
+Or from the source code:
+
 ```bash
 git clone https://github.com/AlexanderSmyslowski/gdrive-tiger-backup.git
-cd drive-backup
+cd gdrive-tiger-backup
 packaging/linux/install.sh
 drive-backup setup
 ```
@@ -113,7 +148,8 @@ Files:
 
 Copy the module from
 [`packaging/linux/waybar-module.jsonc`](../packaging/linux/waybar-module.jsonc)
-into your Waybar configuration and add `"custom/gdrive-backup"` to a modules
+or `/usr/share/doc/drive-backup/waybar-module.jsonc` on Arch into your Waybar
+configuration and add `"custom/gdrive-backup"` to a modules
 list. It shows `✓ 3h` (hours since the last success), `✕` after a failure,
 `↻` while a backup runs and `!` when the last success is older than 36 hours,
 with CSS classes `success`, `failure`, `running`, `stale` and `never`.
