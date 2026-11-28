@@ -2407,6 +2407,8 @@ append_run_history() {
 #                   no backup holds the run lock: power loss, a killed VM)
 #   last_run        {status, started_at, finished_at, target, reason, trigger}
 #   last_success_at epoch or null
+#   progress        while running: {area, phase ("2/3"), percent, detail,
+#                   updated_at} from the live progress file, else null
 #   schedule, paused
 #   destinations    one per target and destination path, newest first:
 #                   {target, destination, device, last_success, last_failure,
@@ -2422,11 +2424,16 @@ status_document() {
   if [[ -f "$RUN_HISTORY_FILE" && ! -L "$RUN_HISTORY_FILE" ]]; then
     history_text="$(tail -n "$RUN_HISTORY_MAX_LINES" "$RUN_HISTORY_FILE")"
   fi
-  local lock_held=0
+  local lock_held=0 progress_text="" progress_file
   run_lock_is_held && lock_held=1
+  # Live progress of the running backup (the same file the Mac app reads).
+  progress_file="${DURABLE_PROGRESS_FILE:-${SUMMARY_STATE_FILE%/*}/current-progress.status}"
+  if [[ "$lock_held" == "1" && -f "$progress_file" && ! -L "$progress_file" ]]; then
+    progress_text="$(head -c 16384 "$progress_file")"
+  fi
   jq -n --arg summary "$summary_text" --arg history "$history_text" \
         --arg schedule "$SCHEDULE_MODE" --arg paused "${GDRIVE_BACKUP_PAUSED:-0}" \
-        --arg lock_held "$lock_held" '
+        --arg lock_held "$lock_held" --arg progress "$progress_text" '
     def num: if type == "string" and test("^[0-9]{1,12}$") then tonumber else null end;
     def target_name: if . == "apfs" then "disk" else . end;
     ($summary | split("\n") | map(capture("^(?<key>[a-z_]+)=(?<value>.*)$")?) | from_entries) as $s
@@ -2441,6 +2448,10 @@ status_document() {
           status: $run_status, started_at: ($s.started_at | num), finished_at: ($s.finished_at | num),
           target: ($s.target | target_name), reason: $s.reason, trigger: $s.trigger } end),
         last_success_at: ($s.last_success_at | num),
+        progress: (($progress | split("\n") | map(capture("^(?<key>[a-z_]+)=(?<value>.*)$")?) | from_entries) as $p
+          | if $run_status != "running" or ($p | length) == 0 then null else {
+              area: $p.label, phase: $p.phase, percent: ($p.percent | num), detail: $p.detail,
+              updated_at: ($p.updated_at | num) } end),
         schedule: $schedule,
         paused: ($paused == "1"),
         destinations: ($runs | group_by([.target, .destination])
@@ -2483,7 +2494,8 @@ print_status() {
            else "success" end) as $class
         | {
             text: ({running: "↻", failure: "✕", never: "–", stale: "!", success: "✓"}[$class]
-                   + (if $hours == null then "" else " " + ($hours | tostring) + "h" end)),
+                   + (if $class == "running" and .progress.percent != null then " " + (.progress.percent | tostring) + "%"
+                      elif $hours == null then "" else " " + ($hours | tostring) + "h" end)),
             alt: $class,
             class: $class,
             tooltip: ("Google Drive backup: " + .status
@@ -2498,6 +2510,7 @@ print_status() {
       printf '%s' "$document" | jq -r '"Status:        \(.status)", "Schedule:      \(.schedule)\(if .paused then " (paused)" else "" end)"'
       printf 'Last run:      %s\n' "$(format_status_time "$(printf '%s' "$document" | jq -r '.last_run.finished_at // .last_run.started_at // empty')")"
       printf 'Last success:  %s\n' "$(format_status_time "$(printf '%s' "$document" | jq -r '.last_success_at // empty')")"
+      printf '%s' "$document" | jq -r '.progress // empty | "Progress:      \(.area // "")\(if .phase then " (\(.phase))" else "" end)\(if .percent != null then " \(.percent) %" else "" end)\(if .detail then "\n               \(.detail)" else "" end)"'
       printf 'Destinations:\n'
       # Unit separator, not a tab: read collapses empty whitespace-separated fields.
       printf '%s' "$document" | jq -r '.destinations[] | [.target, (.device // ""), .destination,
