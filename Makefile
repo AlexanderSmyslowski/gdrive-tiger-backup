@@ -96,6 +96,7 @@ test: test-retry-countdown test-native-scheduled-backup
 	bash tests/linux-connect-test.sh
 	bash tests/linux-omarchy-menu-test.sh
 	bash tests/linux-archive-test.sh
+	bash tests/linux-aur-test.sh
 	bash tests/linux-nas-safety-test.sh
 	bash tests/platform-linux-test.sh
 	bash tests/nas-name-codec-integration-test.sh
@@ -381,6 +382,7 @@ test-engine-portable:
 	bash tests/linux-connect-test.sh
 	bash tests/linux-omarchy-menu-test.sh
 	bash tests/linux-archive-test.sh
+	bash tests/linux-aur-test.sh
 
 # Offscreen PNGs of the main windows in both looks, for review. Not part of
 # `make test`: the pictures depend on the macOS version, fonts and accent.
