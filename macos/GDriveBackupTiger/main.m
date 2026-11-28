@@ -931,11 +931,21 @@ static NSArray<NSDictionary<NSString *, NSString *> *> *DiscoverBonjourStorage(v
 @property(nonatomic, strong) NSTextField *historyCaptionLabel;
 @property(nonatomic, strong) NSMutableArray<NSView *> *historyLabels;
 @property(nonatomic, strong) NSMutableSet<NSString *> *expandedHistoryKeys;
+/// YES while a backup runs and the status card shows its progress rows.
+@property(nonatomic, readonly) BOOL progressExpanded;
 - (CGFloat)historyHeight;
+- (CGFloat)preferredHeight;
 - (void)toggleHistoryRowAtIndex:(NSUInteger)index;
 @end
 
+// The overview is compact while idle. While a backup runs the status card
+// grows by the progress rows, and everything below moves down with it.
+static const CGFloat GDTOverviewIdleHeight = 464.0;
+static const CGFloat GDTOverviewProgressHeight = 56.0;
+static const CGFloat GDTStatusCardIdleHeight = 104.0;
+
 @interface TigerOverviewView () <GDTAppearanceAware>
+@property(nonatomic, readwrite) BOOL progressExpanded;
 @end
 
 @implementation TigerOverviewView
@@ -1069,7 +1079,7 @@ static NSArray<NSDictionary<NSString *, NSString *> *> *DiscoverBonjourStorage(v
     self.restoreButton.nextKeyView = self.backupButton;
     self.backupButton.nextKeyView = self.settingsButton;
 
-    self.historyCaptionLabel = [self overviewLabelWithFrame:NSMakeRect(48, 390, 516, 19)
+    self.historyCaptionLabel = [self overviewLabelWithFrame:NSMakeRect(48, 334, 516, 19)
         font:captionFont color:muted];
     self.historyCaptionLabel.hidden = YES;
     [self addSubview:self.historyCaptionLabel];
@@ -1088,14 +1098,6 @@ static NSArray<NSDictionary<NSString *, NSString *> *> *DiscoverBonjourStorage(v
     [self addSubview:self.destinationHint];
     self.restoreButton.nextKeyView = self.destinationPopup;
     self.destinationPopup.nextKeyView = self.backupButton;
-    for (NSView *field in @[self.nextRunCaptionLabel, self.nextRunValueLabel,
-            self.targetCaptionLabel, self.targetValueLabel,
-            self.storageCaptionLabel, self.storageValueLabel]) {
-        NSRect position = field.frame;
-        position.origin.y += 36;
-        field.frame = position;
-    }
-
     self.language = @"en";
     self.progressVisible = NO;
     self.progressPercent = -1.0;
@@ -1116,7 +1118,7 @@ static NSArray<NSDictionary<NSString *, NSString *> *> *DiscoverBonjourStorage(v
         @[self.targetCaptionLabel, self.targetValueLabel],
         @[self.storageCaptionLabel, self.storageValueLabel]
     ];
-    CGFloat y = 268.0;
+    CGFloat y = 212.0 + [self progressExtra];
     for (NSArray<NSTextField *> *row in rows) {
         if (tiger) {
             row[0].frame = NSMakeRect(34, y, 230, 19);
@@ -1210,21 +1212,57 @@ static NSArray<NSDictionary<NSString *, NSString *> *> *DiscoverBonjourStorage(v
     CGFloat settingsWidth = MAX(140.0, ceil(self.settingsButton.cell.cellSize.width + 18.0));
     CGFloat restoreWidth = MAX(140.0, ceil(self.restoreButton.cell.cellSize.width + 18.0));
     CGFloat rightEdge = NSWidth(self.bounds) - 26.0;
-    // The history sits between the status rows and the run controls; the
-    // controls move down by its height.
-    CGFloat offset = [self historyHeight];
-    self.destinationCaption.frame = NSMakeRect(28, 394 + offset, 550, 20);
-    self.destinationHint.frame = NSMakeRect(28, 448 + offset, 566, 20);
-    self.backupButton.frame = NSMakeRect(rightEdge - backupWidth, 416 + offset, backupWidth, 30);
-    self.destinationPopup.frame = NSMakeRect(24, 416 + offset, rightEdge - backupWidth - 34, 30);
-    self.restoreButton.frame = NSMakeRect(NSMinX(self.backupButton.frame) - 10.0 - restoreWidth,
-                                          476 + offset,
-                                          restoreWidth,
-                                          30);
-    self.settingsButton.frame = NSMakeRect(NSMinX(self.restoreButton.frame) - 10.0 - settingsWidth,
-                                           476 + offset,
-                                           settingsWidth,
-                                           30);
+    // The progress rows and the history sit above the run controls; the
+    // controls move down by their height.
+    CGFloat offset = [self progressExtra] + [self historyHeight];
+    self.historyCaptionLabel.frame = NSMakeRect(48, 334 + [self progressExtra], 516, 19);
+    self.destinationCaption.frame = NSMakeRect(28, 338 + offset, 550, 20);
+    self.destinationHint.frame = NSMakeRect(28, 392 + offset, 566, 20);
+    self.backupButton.frame = NSMakeRect(rightEdge - backupWidth, 360 + offset, backupWidth, 30);
+    self.destinationPopup.frame = NSMakeRect(24, 360 + offset, rightEdge - backupWidth - 34, 30);
+    // Setup and restore are a centered pair below the run controls.
+    CGFloat pairWidth = settingsWidth + 10.0 + restoreWidth;
+    CGFloat pairLeft = round((NSWidth(self.bounds) - pairWidth) / 2.0);
+    self.settingsButton.frame = NSMakeRect(pairLeft, 420 + offset, settingsWidth, 30);
+    self.restoreButton.frame = NSMakeRect(pairLeft + settingsWidth + 10.0, 420 + offset,
+                                          restoreWidth, 30);
+}
+
+- (CGFloat)progressExtra {
+    return self.progressExpanded ? GDTOverviewProgressHeight : 0.0;
+}
+
+- (CGFloat)preferredHeight {
+    return GDTOverviewIdleHeight + [self progressExtra] + [self historyHeight];
+}
+
+/// Gives the view its preferred height. As a window's content it resizes the
+/// window and keeps the window's top edge where it is on screen; the view is
+/// flipped, so everything keeps its distance from the top and nothing jumps.
+- (void)fitPreferredHeight {
+    CGFloat height = [self preferredHeight];
+    if (fabs(NSHeight(self.frame) - height) > 0.5) {
+        NSWindow *window = self.window;
+        if (window && window.contentView == self) {
+            NSRect frame = window.frame;
+            NSRect content = [window contentRectForFrameRect:frame];
+            CGFloat delta = height - NSHeight(content);
+            frame.size.height += delta;
+            frame.origin.y -= delta;
+            [window setFrame:frame display:YES animate:NO];
+        } else {
+            [self setFrameSize:NSMakeSize(NSWidth(self.frame), height)];
+        }
+    }
+    [self layoutActionButtons];
+    self.needsDisplay = YES;
+}
+
+- (void)setProgressExpanded:(BOOL)progressExpanded {
+    if (_progressExpanded == progressExpanded) return;
+    _progressExpanded = progressExpanded;
+    [self layoutScheduleRows];
+    [self rebuildHistory];
 }
 
 static const CGFloat GDTHistoryRowHeight = 40.0;
@@ -1281,7 +1319,7 @@ static const CGFloat GDTHistoryRunHeight = 17.0;
     NSColor *green = GDTSuccessColor();
     NSColor *amber = GDTWarningColor();
     CGFloat right = NSWidth(self.bounds) - 26.0;
-    CGFloat y = 414.0;
+    CGFloat y = 358.0 + [self progressExtra];
     NSUInteger index = 0;
     for (NSDictionary<NSString *, id> *row in rows) {
         BOOL expanded = [self.expandedHistoryKeys containsObject:row[@"key"] ?: @""];
@@ -1360,22 +1398,7 @@ static const CGFloat GDTHistoryRunHeight = 17.0;
         index++;
     }
 
-    // Grow or shrink the window by the history height, keeping its top edge.
-    CGFloat height = 520.0 + [self historyHeight];
-    if (fabs(NSHeight(self.frame) - height) > 0.5) {
-        NSWindow *window = self.window;
-        if (window && window.contentView == self) {
-            NSRect frame = window.frame;
-            NSRect content = [window contentRectForFrameRect:frame];
-            CGFloat delta = height - NSHeight(content);
-            frame.size.height += delta;
-            frame.origin.y -= delta;
-            [window setFrame:frame display:YES animate:NO];
-        } else {
-            [self setFrameSize:NSMakeSize(NSWidth(self.frame), height)];
-        }
-    }
-    [self layoutActionButtons];
+    [self fitPreferredHeight];
 }
 
 - (void)setStatus:(NSString *)status {
@@ -1450,6 +1473,8 @@ static const CGFloat GDTHistoryRunHeight = 17.0;
 
 - (void)updateProgressPresentation {
     BOOL visible = self.progressVisible && [self.status isEqualToString:@"running"];
+    // The layout changes only when a run starts or ends, not per update.
+    self.progressExpanded = visible;
     for (NSView *progressView in @[
         self.progressSummaryLabel, self.progressPhaseLabel, self.progressIndicator,
         self.progressPercentLabel, self.progressDetailLabel
@@ -1522,15 +1547,17 @@ static const CGFloat GDTHistoryRunHeight = 17.0;
                                  operation:NSCompositingOperationSourceOver fraction:1.0
                             respectFlipped:YES hints:nil];
     }
-    GDTDrawGroupBox(NSMakeRect(24, 82, NSWidth(bounds) - 48, 160));
-    NSRect schedule = NSMakeRect(24, 254, NSWidth(bounds) - 48, 128);
+    CGFloat extra = [self progressExtra];
+    GDTDrawGroupBox(NSMakeRect(24, 82, NSWidth(bounds) - 48, GDTStatusCardIdleHeight + extra));
+    NSRect schedule = NSMakeRect(24, 198 + extra, NSWidth(bounds) - 48, 128);
     GDTDrawGroupBox(schedule);
-    GDTDrawGroupSeparator(schedule, 298.0);
-    GDTDrawGroupSeparator(schedule, 339.0);
+    GDTDrawGroupSeparator(schedule, 242.0 + extra);
+    GDTDrawGroupSeparator(schedule, 283.0 + extra);
 
     if (self.historyRows.count) {
-        NSMutableArray<NSNumber *> *edges = [NSMutableArray arrayWithObject:@(410.0)];
-        CGFloat y = 410.0;
+        CGFloat top = 354.0 + extra;
+        NSMutableArray<NSNumber *> *edges = [NSMutableArray arrayWithObject:@(top)];
+        CGFloat y = top;
         for (NSDictionary *row in self.historyRows) {
             y += GDTHistoryRowHeight;
             if ([self.expandedHistoryKeys containsObject:row[@"key"] ?: @""]) {
@@ -1538,7 +1565,7 @@ static const CGFloat GDTHistoryRunHeight = 17.0;
             }
             [edges addObject:@(y)];
         }
-        GDTDrawList(NSMakeRect(24, 410, NSWidth(bounds) - 48, y - 410.0), edges);
+        GDTDrawList(NSMakeRect(24, top, NSWidth(bounds) - 48, y - top), edges);
     }
 }
 
@@ -5827,7 +5854,7 @@ didReceiveNotificationResponse:(UNNotificationResponse *)response
         return;
     }
 
-    NSSize size = NSMakeSize(620, 520);
+    NSSize size = NSMakeSize(620, GDTOverviewIdleHeight);
     NSRect screenFrame = NSScreen.mainScreen ? NSScreen.mainScreen.visibleFrame : NSMakeRect(0, 0, 1200, 800);
     NSPoint origin = NSMakePoint(NSMidX(screenFrame) - size.width / 2, NSMidY(screenFrame) - size.height / 2);
     self.window = [[NSWindow alloc] initWithContentRect:NSMakeRect(origin.x, origin.y, size.width, size.height)
