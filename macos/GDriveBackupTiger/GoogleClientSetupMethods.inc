@@ -41,7 +41,7 @@ static NSString *const GDTGoogleClientStoreName = @"google-oauth-client.json";
     NSTextField *(^addLabel)(NSString *, CGFloat, CGFloat, CGFloat, BOOL) =
         ^NSTextField *(NSString *text, CGFloat x, CGFloat labelWidth, CGFloat labelHeight, BOOL bold) {
             NSTextField *label = [NSTextField wrappingLabelWithString:text];
-            label.font = bold ? [NSFont boldSystemFontOfSize:14] : [NSFont systemFontOfSize:12];
+            label.font = bold ? GDTFont(14, NSFontWeightBold) : GDTFont(12, NSFontWeightRegular);
             label.frame = NSMakeRect(x, height - top - labelHeight, labelWidth, labelHeight);
             label.selectable = NO;
             [content addSubview:label];
@@ -57,9 +57,10 @@ static NSString *const GDTGoogleClientStoreName = @"google-oauth-client.json";
         NSString *stepKey = [NSString stringWithFormat:@"googleClientStep%lu", (unsigned long)index + 1];
         addLabel([NSString stringWithFormat:@"%lu.", (unsigned long)index + 1], margin, 22, 18, YES);
         addLabel(T(language, stepKey), margin + 24, width - 2 * margin - 24 - 104, stepHeight - 8, NO);
-        NSButton *open = [NSButton buttonWithTitle:T(language, @"googleClientOpen")
-                                            target:self
-                                            action:@selector(openGoogleClientStep:)];
+        NSButton *open = GDTMakePushButton(NSZeroRect);
+        open.title = T(language, @"googleClientOpen");
+        open.target = self;
+        open.action = @selector(openGoogleClientStep:);
         open.tag = (NSInteger)index;
         open.frame = NSMakeRect(width - margin - 96, height - top - 26, 96, 26);
         open.accessibilityLabel = [NSString stringWithFormat:@"%lu. %@",
@@ -72,18 +73,21 @@ static NSString *const GDTGoogleClientStoreName = @"google-oauth-client.json";
     self.googleClientStatusField = addLabel(T(language, @"googleClientWaiting"),
                                             margin, width - 2 * margin, 34, NO);
     top += 44;
-    NSButton *choose = [NSButton buttonWithTitle:T(language, @"googleClientChooseFile")
-                                          target:self
-                                          action:@selector(chooseGoogleClientFile:)];
+    NSButton *choose = GDTMakePushButton(NSZeroRect);
+    choose.title = T(language, @"googleClientChooseFile");
+    choose.target = self;
+    choose.action = @selector(chooseGoogleClientFile:);
     choose.frame = NSMakeRect(margin, height - top - 28, 180, 28);
     [content addSubview:choose];
-    NSButton *cancel = [NSButton buttonWithTitle:T(language, @"googleClientCancel")
-                                          target:self
-                                          action:@selector(cancelGoogleClientAssistant:)];
+    NSButton *cancel = GDTMakePushButton(NSZeroRect);
+    cancel.title = T(language, @"googleClientCancel");
+    cancel.target = self;
+    cancel.action = @selector(cancelGoogleClientAssistant:);
     cancel.keyEquivalent = @"\033";
     cancel.frame = NSMakeRect(width - margin - 120, height - top - 28, 120, 28);
     [content addSubview:cancel];
 
+    GDTApplyAppearanceToWindow(window);
     self.googleClientWindow = window;
     // Only files downloaded from now on count; an old client file in
     // Downloads must never be picked up silently.

@@ -36,7 +36,7 @@ check_contains "$MAIN_SOURCE" '@property(nonatomic, strong) NSTextField *cryptRe
   'setup owns an explicit crypt remote field'
 check_contains "$MAIN_SOURCE" 'config[@"GDRIVE_BACKUP_ENCRYPTION"]' \
   'setup restores the encryption mode from config'
-check_contains "$MAIN_SOURCE" 'self.encryptionPopup = [[NSPopUpButton alloc]' \
+check_contains "$MAIN_SOURCE" 'self.encryptionPopup = GDTMakePopUpButton(' \
   'encryption modes use a native popup instead of stacked switches'
 check_contains "$MAIN_SOURCE" '@[T(self.language, @"encryptionRcloneCrypt"), @"rclone-crypt"]' \
   'rclone crypt is a first-class encryption mode'
