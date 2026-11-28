@@ -96,7 +96,10 @@ int main(void) {
         view.language = @"de";
         NSCAssert(view.destinationPopup && view.destinationPopup.accessibilityLabel.length,
             @"visible picker exposes a spoken label");
+        view.status = @"running";
+        view.progressVisible = YES;
         NSCAssert(NSMaxY(view.progressDetailLabel.frame) < NSMinY(view.nextRunValueLabel.frame), @"progress does not overlap schedule");
+        view.progressVisible = NO;
         NSCAssert(NSMaxX(view.destinationPopup.frame) < NSMinX(view.backupButton.frame), @"destination picker does not overlap start button");
         NSCAssert(!GDTShouldDisplayManualRun(100, (@{@"started_at": @"200"}), @"failure", NO), @"newer scheduled failure replaces earlier manual success");
         NSCAssert(GDTShouldDisplayManualRun(200, (@{@"started_at": @"100"}), @"failure", NO), @"new manual result is visible alongside the automatic alert");
