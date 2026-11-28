@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Linux: `drive-backup status`, `status --json` and the Waybar module show the live progress of a running backup (area, step such as 3/3, percent and transferred amount), so the Omarchy plugin can show it too.
 - Status: a summary left at "running" by a power loss or a killed machine now reads as `interrupted` when no backup holds the run lock, instead of showing a running backup forever (seen after a VM was switched off mid-backup).
 - Free space at the destination is the smaller of the backup folder's and the mount point's figure. A CIFS mount of a WD My Cloud reported the whole share as free for the backup folder (937 instead of 468 GB), so a nearly full NAS would have been noticed too late.
 - Mac app: choose how the app looks under **Appearance** in the setup window. **Modern** (the new default) looks like current macOS: system font, cards, the accent color, and it follows Light and Dark mode. **Tiger (2005)** recreates Mac OS X 10.4 with Lucida Grande, pinstripes, glossy blue buttons and a striped progress bar, always light, with its own Dock icon. A change applies at once to every open window, without losing unsaved setup input. The app icon was redrawn in the current macOS format. Everything is drawn in code; backups work exactly as before.
