@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Security (Linux): `drive-backup connect` passed the Google client secret and the OAuth token as command-line arguments to rclone, which other local accounts on a shared machine can read in `/proc/*/cmdline` during sign-in. The sign-in now runs against a private temporary rclone config file and the finished remote is written into the rclone config directly; neither secret appears in any command line. Reported by HANCORE-linux in the Omarchy plugin marketplace review.
+
 ## v2.11.0 - 2026-11-28
 
 A second look for the Mac app, and Drive Backup for Linux and Omarchy.

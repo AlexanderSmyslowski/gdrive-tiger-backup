@@ -130,58 +130,104 @@ choose_google_client() {
   fi
 }
 
-# Signs in with the own client. An existing remote is switched only after a
-# temporary remote has signed in and read Drive, and only while holding the
-# engine's run lock, so a running backup cannot write its old token back.
+# rclone's configuration file (created on first use).
+rclone_config_path() {
+  local path
+  path="$(rclone config file 2>/dev/null | tail -n 1)"
+  [[ "$path" == /* ]] || return 1
+  printf '%s' "$path"
+}
+
+# Prints the remote's section from an rclone config file, without the header.
+config_section() {
+  awk -v name="[$2]" '
+    /^\[.*\][[:space:]]*$/ { inside = ($0 == name); next }
+    inside && NF { print }
+  ' "$1"
+}
+
+# Writes CONFIG with the remote's section replaced by the lines in SECTION_FILE.
+# Keys of an existing section that the sign-in does not set (root_folder_id,
+# team_drive, …) are kept. Atomic, private, and never through process arguments.
+replace_config_section() {
+  local config="$1" name="$2" section="$3" tmp
+  tmp="$(umask 077; mktemp "$config.XXXXXX")" || return 1
+  if ! awk -v name="[$name]" -v section="$section" '
+      BEGIN {
+        while ((getline line < section) > 0) { split(line, kv, " = "); new[kv[1]] = 1; lines[++n] = line }
+      }
+      /^\[.*\][[:space:]]*$/ { inside = ($0 == name); if (!inside) print; next }
+      inside {
+        split($0, kv, " = ")
+        if (NF && !(kv[1] in new)) kept[++k] = $0
+        next
+      }
+      { print }
+      END {
+        printf "\n%s\n", name
+        for (i = 1; i <= n; i++) print lines[i]
+        for (i = 1; i <= k; i++) print kept[i]
+      }' "$config" >"$tmp"; then
+    rm -f "$tmp"
+    return 1
+  fi
+  chmod 600 "$tmp" && mv -f "$tmp" "$config"
+}
+
+# Signs in with the own client. Client secret and token never appear in a
+# command line, where other local users could read them (/proc/*/cmdline):
+# the sign-in runs against a private temporary rclone config file, and the
+# finished section is written into the real config file directly. The remote
+# is created or switched only after the sign-in has read Drive, and only while
+# holding the engine's run lock, so a running backup cannot write its old token back.
 connect_google() {
-  local temp token
+  local signin_dir signin_conf section config token
   command -v jq >/dev/null || die "jq is missing"
   choose_google_client
+  config="$(rclone_config_path)" || die "rclone did not report its configuration file"
+  if [[ -f "$config" ]] && head -c 64 "$config" | grep -q 'RCLONE_ENCRYPT'; then
+    die "your rclone configuration is encrypted; connect with \"rclone config\" instead"
+  fi
   printf '\nA browser opens for Google sign-in; the backup asks for read-only access.\n'
   printf 'On a machine without a browser, connect from your computer with\n'
   printf '  ssh -L 53682:127.0.0.1:53682 <this machine>\n'
   printf 'and open the link rclone prints.\n'
 
-  if ! remote_exists; then
-    rclone config create "$REMOTE" drive client_id="$GOOGLE_CLIENT_ID" \
-      client_secret="$GOOGLE_CLIENT_SECRET" scope=drive.readonly >/dev/null ||
-      die "Google sign-in did not finish"
-    rclone about "$REMOTE:" >/dev/null 2>&1 || die "signed in, but Google Drive could not be read"
-    printf 'Google Drive connected with your own client.\n'
-    return
-  fi
-
-  temp="${REMOTE:0:50}-backup-new"
-  rclone config delete "$temp" >/dev/null 2>&1 || true
-  if ! rclone config create "$temp" drive client_id="$GOOGLE_CLIENT_ID" \
-       client_secret="$GOOGLE_CLIENT_SECRET" scope=drive.readonly >/dev/null; then
-    rclone config delete "$temp" >/dev/null 2>&1 || true
+  signin_dir="$(umask 077; mktemp -d "${TMPDIR:-/tmp}/drive-backup-signin.XXXXXX")" ||
+    die "could not create a private folder for the sign-in"
+  # shellcheck disable=SC2064 # expand now: the folder name is fixed
+  trap "rm -rf -- '$signin_dir'" EXIT
+  signin_conf="$signin_dir/rclone.conf"
+  section="$signin_dir/section"
+  (umask 077 && printf '[signin]\ntype = drive\nclient_id = %s\nclient_secret = %s\nscope = drive.readonly\n' \
+    "$GOOGLE_CLIENT_ID" "$GOOGLE_CLIENT_SECRET" >"$signin_conf")
+  # "config update" signs in again (config_refresh_token defaults to true) and
+  # stores the token in the private file; the only argument is the scope.
+  if ! rclone --config "$signin_conf" config update signin scope=drive.readonly >/dev/null; then
     die "Google sign-in did not finish; \"$REMOTE:\" is unchanged"
   fi
-  token="$(rclone config show "$temp" 2>/dev/null | sed -n 's/^token = //p' | head -n 1)"
-  if [[ -z "$token" ]] || ! rclone about "$temp:" >/dev/null 2>&1; then
-    rclone config delete "$temp" >/dev/null 2>&1 || true
+  token="$(config_section "$signin_conf" signin | sed -n 's/^token = //p' | head -n 1)"
+  if [[ -z "$token" ]] || ! rclone --config "$signin_conf" about signin: >/dev/null 2>&1; then
     die "signed in, but Google Drive could not be read; \"$REMOTE:\" is unchanged"
   fi
+  config_section "$signin_conf" signin >"$section"
 
   mkdir -p "$(dirname "$LOCK_FILE")"
   exec 8>>"$LOCK_FILE"
   if ! flock -n 8; then
     exec 8>&-
-    rclone config delete "$temp" >/dev/null 2>&1 || true
     die "a backup is running; run \"drive-backup connect\" again when it has finished"
   fi
-  if ! rclone config update "$REMOTE" client_id="$GOOGLE_CLIENT_ID" \
-       client_secret="$GOOGLE_CLIENT_SECRET" scope=drive.readonly token="$token" \
-       config_refresh_token=false --non-interactive >/dev/null; then
+  (umask 077 && mkdir -p "$(dirname "$config")" && touch "$config")
+  if ! replace_config_section "$config" "$REMOTE" "$section"; then
     exec 8>&-
-    rclone config delete "$temp" >/dev/null 2>&1 || true
-    die "switching \"$REMOTE:\" failed"
+    die "writing \"$REMOTE:\" to $config failed; it is unchanged"
   fi
   exec 8>&-
-  rclone config delete "$temp" >/dev/null 2>&1 || true
-  rclone about "$REMOTE:" >/dev/null 2>&1 || die "switched, but Google Drive could not be read with \"$REMOTE:\""
-  printf 'Google Drive "%s:" now uses your own client.\n' "$REMOTE"
+  rm -rf -- "$signin_dir"
+  trap - EXIT
+  rclone about "$REMOTE:" >/dev/null 2>&1 || die "saved, but Google Drive could not be read with \"$REMOTE:\""
+  printf 'Google Drive connected with your own client.\n'
 }
 
 setup() {
