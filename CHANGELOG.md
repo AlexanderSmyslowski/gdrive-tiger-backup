@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Removed code nothing used: the Mac app's old hand-drawn labels, progress bar and buttons (replaced by native controls long ago), an unused quit path, version checks for macOS 12 that are always true since macOS 13 is required, and the finished planning documents under `docs/superpowers` with the test that checked one of them. No change in behavior.
 - Linux: every release now carries `drive-backup-linux-<version>.tar.gz` (listed in `SHA256SUMS.txt`) with just the Linux edition, so any Linux with systemd installs it without git: download, check, unpack, run `packaging/linux/install.sh`. Fixed the source install in `docs/linux.md`, which changed into a folder that does not exist.
 - The Linux edition is called **Drive Backup**: command `drive-backup`, folders `~/.config/drive-backup`, `~/.local/share/drive-backup` and `~/.local/state/drive-backup`, systemd units `drive-backup.service` and `drive-backup.timer`. It was never released under the old name, so nothing moves for existing users. The Mac app keeps its name.
 - Linux edition (preview, `docs/linux.md`): user-level installer, `drive-backup` command (`setup`, `run`, `check`, `status [--json]`, `waybar`, `log`), systemd service and hourly timer with catch-up, desktop notifications on the first failure and on recovery, and a Waybar module. Engine options `--status`, `--status-json` and `--waybar`. They name a local disk destination `disk` (the history keeps its internal name `apfs`). On Linux, log and lock now live in `~/.local/state/drive-backup`.

@@ -240,7 +240,6 @@ static NSArray<NSDictionary<NSString *, NSString *> *> *DiscoverBonjourStorage(v
 
 @interface TigerBackupView : NSView
 @property(nonatomic) CGFloat phase;
-@property(nonatomic) BOOL completed;
 @property(nonatomic, copy) NSString *terminalStatus;
 @property(nonatomic, copy) NSString *terminalDetail;
 @property(nonatomic) BOOL confirmMode;
@@ -522,7 +521,6 @@ static NSArray<NSDictionary<NSString *, NSString *> *> *DiscoverBonjourStorage(v
 
 - (void)setTerminalStatus:(NSString *)terminalStatus {
     _terminalStatus = [terminalStatus copy];
-    self.completed = [_terminalStatus isEqualToString:@"success"];
     if (_terminalStatus.length) {
         [self.timer invalidate];
         self.timer = nil;
@@ -685,175 +683,12 @@ static NSArray<NSDictionary<NSString *, NSString *> *> *DiscoverBonjourStorage(v
     NSRectFill(NSMakeRect(center.x + 3, center.y - 14, 8, 28));
 }
 
-- (void)drawLabels {
-    NSMutableParagraphStyle *style = [[NSMutableParagraphStyle alloc] init];
-    style.lineBreakMode = NSLineBreakByTruncatingTail;
-
-    NSFont *titleFont = [NSFont fontWithName:@"Lucida Grande Bold" size:15] ?: [NSFont boldSystemFontOfSize:15];
-    NSFont *bodyFont = [NSFont fontWithName:@"Lucida Grande" size:12] ?: [NSFont systemFontOfSize:12];
-    NSFont *hintFont = [NSFont fontWithName:@"Lucida Grande" size:10] ?: [NSFont systemFontOfSize:10];
-
-    NSDictionary *titleAttributes = @{
-        NSFontAttributeName: titleFont,
-        NSForegroundColorAttributeName: [NSColor colorWithCalibratedWhite:0.10 alpha:1.0],
-        NSParagraphStyleAttributeName: style
-    };
-    NSDictionary *subtitleAttributes = @{
-        NSFontAttributeName: bodyFont,
-        NSForegroundColorAttributeName: [NSColor colorWithCalibratedWhite:0.22 alpha:1.0],
-        NSParagraphStyleAttributeName: style
-    };
-    NSDictionary *hintAttributes = @{
-        NSFontAttributeName: hintFont,
-        NSForegroundColorAttributeName: [NSColor colorWithCalibratedWhite:0.35 alpha:1.0],
-        NSParagraphStyleAttributeName: style
-    };
-
-    [@"Google Drive Backup" drawInRect:NSMakeRect(76, 16, 300, 20) withAttributes:titleAttributes];
-    NSString *language = self.language ?: @"en";
-    NSString *subtitle = self.confirmMode ? (self.confirmTitle ?: T(language, @"confirmTarget")) : (self.completed ? T(language, @"completed") : (self.progressTitle ?: T(language, @"running")));
-    NSString *hint = self.confirmMode ? (self.confirmDetail ?: @"") : (self.completed ? T(language, @"completedHint") : (self.progressDetail ?: T(language, @"runningHint")));
-    if ([self.terminalStatus isEqualToString:@"failure"]) {
-        subtitle = T(language, @"failed");
-        hint = self.terminalDetail ?: T(language, @"failedHint");
-    } else if ([self.terminalStatus isEqualToString:@"cancelled"]) {
-        subtitle = T(language, @"cancelled");
-        hint = T(language, @"cancelledHint");
-    } else if ([self.terminalStatus isEqualToString:@"skipped"]) {
-        subtitle = T(language, @"skipped");
-        hint = T(language, @"skippedHint");
-    }
-    [subtitle drawInRect:NSMakeRect(112, 76, 250, 18) withAttributes:subtitleAttributes];
-
-    if (self.confirmMode) {
-        BOOL hasMultipleLines = [hint rangeOfString:@"\n"].location != NSNotFound;
-        [hint drawInRect:NSMakeRect(112, 98, 250, hasMultipleLines ? 32 : 16)
-          withAttributes:hintAttributes];
-    } else {
-        [hint drawInRect:NSMakeRect(112, 133, 250, 16) withAttributes:hintAttributes];
-    }
-}
-
-- (void)drawProgressBarInRect:(NSRect)rect {
-    if (self.confirmMode) {
-        return;
-    }
-
-    NSBezierPath *outer = [NSBezierPath bezierPathWithRoundedRect:rect xRadius:9 yRadius:9];
-    [[NSColor colorWithCalibratedWhite:0.91 alpha:1.0] setFill];
-    [outer fill];
-    [[NSColor colorWithCalibratedWhite:0.35 alpha:0.55] setStroke];
-    outer.lineWidth = 1;
-    [outer stroke];
-
-    NSRect inner = NSInsetRect(rect, 2, 2);
-    NSBezierPath *innerPath = [NSBezierPath bezierPathWithRoundedRect:inner xRadius:7 yRadius:7];
-    CGFloat fraction = 1.0;
-    if (!self.completed && self.progressPercent >= 0) {
-        fraction = MAX(0.0, MIN(1.0, self.progressPercent / 100.0));
-    } else if (self.terminalStatus.length && !self.completed) {
-        fraction = 0.0;
-    }
-    NSRect fillRect = inner;
-    fillRect.size.width = floor(NSWidth(inner) * fraction);
-
-    NSArray<NSColor *> *colors = self.completed ? @[
-        [NSColor colorWithCalibratedRed:0.43 green:0.90 blue:0.35 alpha:1.0],
-        [NSColor colorWithCalibratedRed:0.08 green:0.55 blue:0.18 alpha:1.0]
-    ] : [self.terminalStatus isEqualToString:@"failure"] ? @[
-        [NSColor colorWithCalibratedRed:1.0 green:0.48 blue:0.42 alpha:1.0],
-        [NSColor colorWithCalibratedRed:0.72 green:0.08 blue:0.06 alpha:1.0]
-    ] : [self.terminalStatus isEqualToString:@"cancelled"] ? @[
-        [NSColor colorWithCalibratedRed:1.0 green:0.82 blue:0.34 alpha:1.0],
-        [NSColor colorWithCalibratedRed:0.83 green:0.43 blue:0.04 alpha:1.0]
-    ] : [self.terminalStatus isEqualToString:@"skipped"] ? @[
-        [NSColor colorWithCalibratedWhite:0.72 alpha:1.0],
-        [NSColor colorWithCalibratedWhite:0.42 alpha:1.0]
-    ] : @[
-        [NSColor colorWithCalibratedRed:0.18 green:0.70 blue:1.0 alpha:1.0],
-        [NSColor colorWithCalibratedRed:0.03 green:0.33 blue:0.90 alpha:1.0]
-    ];
-    NSGradient *blueGradient = [[NSGradient alloc] initWithColors:colors];
-
-    [NSGraphicsContext saveGraphicsState];
-    [innerPath addClip];
-    if (fillRect.size.width > 0) {
-        NSRectClip(fillRect);
-        [blueGradient drawInRect:inner angle:-90];
-    }
-
-    CGFloat spacing = 18;
-    CGFloat offset = fmod(self.phase, spacing);
-    [[[NSColor whiteColor] colorWithAlphaComponent:0.22] setFill];
-    CGFloat stripeLimit = self.progressPercent >= 0 || self.completed ? NSWidth(fillRect) : NSWidth(inner);
-    for (CGFloat x = -NSHeight(inner) * 2 - spacing + offset; x <= stripeLimit + spacing; x += spacing) {
-        NSBezierPath *stripe = [NSBezierPath bezierPath];
-        [stripe moveToPoint:NSMakePoint(NSMinX(inner) + x, NSMaxY(inner))];
-        [stripe lineToPoint:NSMakePoint(NSMinX(inner) + x + 10, NSMaxY(inner))];
-        [stripe lineToPoint:NSMakePoint(NSMinX(inner) + x + 25, NSMinY(inner))];
-        [stripe lineToPoint:NSMakePoint(NSMinX(inner) + x + 15, NSMinY(inner))];
-        [stripe closePath];
-        [stripe fill];
-    }
-    [NSGraphicsContext restoreGraphicsState];
-
-    NSBezierPath *gloss = [NSBezierPath bezierPathWithRoundedRect:NSMakeRect(NSMinX(inner) + 2, NSMinY(inner) + 2, NSWidth(inner) - 4, NSHeight(inner) * 0.42) xRadius:5 yRadius:5];
-    [[[NSColor whiteColor] colorWithAlphaComponent:0.34] setFill];
-    [gloss fill];
-
-    NSString *progressText = @"";
-    if (self.completed) {
-        progressText = @"100%";
-    } else if (self.progressPercent >= 0) {
-        progressText = [NSString stringWithFormat:@"%.0f%%", self.progressPercent];
-    }
-
-    if (progressText.length > 0) {
-        NSMutableParagraphStyle *style = [[NSMutableParagraphStyle alloc] init];
-        style.alignment = NSTextAlignmentCenter;
-        NSDictionary *attributes = @{
-            NSFontAttributeName: [NSFont fontWithName:@"Lucida Grande Bold" size:10] ?: [NSFont boldSystemFontOfSize:10],
-            NSForegroundColorAttributeName: [NSColor whiteColor],
-            NSParagraphStyleAttributeName: style
-        };
-        [progressText drawInRect:NSMakeRect(NSMinX(rect), NSMinY(rect) + 3, NSWidth(rect), 13)
-                  withAttributes:attributes];
-    }
-}
-
 - (NSRect)primaryButtonRect {
     return NSMakeRect(232, 137, 130, 27);
 }
 
 - (NSRect)secondaryButtonRect {
     return NSMakeRect(112, 137, 110, 27);
-}
-
-- (void)drawButtonWithTitle:(NSString *)title inRect:(NSRect)rect primary:(BOOL)primary {
-    NSBezierPath *button = [NSBezierPath bezierPathWithRoundedRect:rect xRadius:8 yRadius:8];
-    NSArray<NSColor *> *colors = primary ? @[
-        [NSColor colorWithCalibratedRed:0.78 green:0.92 blue:1.0 alpha:1.0],
-        [NSColor colorWithCalibratedRed:0.22 green:0.52 blue:0.96 alpha:1.0]
-    ] : @[
-        [NSColor colorWithCalibratedWhite:0.98 alpha:1.0],
-        [NSColor colorWithCalibratedWhite:0.74 alpha:1.0]
-    ];
-    NSGradient *gradient = [[NSGradient alloc] initWithColors:colors];
-    [gradient drawInBezierPath:button angle:-90];
-    [[NSColor colorWithCalibratedWhite:0.28 alpha:0.55] setStroke];
-    button.lineWidth = 1;
-    [button stroke];
-
-    NSMutableParagraphStyle *style = [[NSMutableParagraphStyle alloc] init];
-    style.alignment = NSTextAlignmentCenter;
-    style.lineBreakMode = NSLineBreakByTruncatingTail;
-
-    NSDictionary *attributes = @{
-        NSFontAttributeName: [NSFont fontWithName:@"Lucida Grande Bold" size:11] ?: [NSFont boldSystemFontOfSize:11],
-        NSForegroundColorAttributeName: primary ? [NSColor whiteColor] : [NSColor colorWithCalibratedWhite:0.14 alpha:1.0],
-        NSParagraphStyleAttributeName: style
-    };
-    [title drawInRect:NSInsetRect(rect, 8, 6) withAttributes:attributes];
 }
 
 @end
@@ -2736,9 +2571,7 @@ static void GDTAdvanceBackupNotificationAcceptedState(
             @"profileID": decision[@"profileID"] ?: @"",
             @"eventTimestamp": decision[@"eventTimestamp"] ?: @""
         };
-        if (@available(macOS 12.0, *)) {
-            content.interruptionLevel = UNNotificationInterruptionLevelActive;
-        }
+        content.interruptionLevel = UNNotificationInterruptionLevelActive;
         return content;
     }
     content.sound = UNNotificationSound.defaultSound;
@@ -2747,13 +2580,11 @@ static void GDTAdvanceBackupNotificationAcceptedState(
         @"profileID": decision[@"profileID"] ?: @"",
         @"issueOriginTimestamp": decision[@"issueOriginTimestamp"] ?: @""
     };
-    if (@available(macOS 12.0, *)) {
-        // A protected level without its signed entitlement can make delivery
-        // fail. Ad-hoc builds keep the durable alert at the normal active level.
-        content.interruptionLevel = [self timeSensitiveBackupNotificationsEnabled]
-            ? UNNotificationInterruptionLevelTimeSensitive
-            : UNNotificationInterruptionLevelActive;
-    }
+    // A protected level without its signed entitlement can make delivery
+    // fail. Ad-hoc builds keep the durable alert at the normal active level.
+    content.interruptionLevel = [self timeSensitiveBackupNotificationsEnabled]
+        ? UNNotificationInterruptionLevelTimeSensitive
+        : UNNotificationInterruptionLevelActive;
     return content;
 }
 
@@ -2769,9 +2600,7 @@ static void GDTAdvanceBackupNotificationAcceptedState(
         T(self.language ?: @"en", @"unknownExternalVolumeBody"), name];
     content.categoryIdentifier = @"GDT_UNKNOWN_EXTERNAL_VOLUME";
     content.sound = nil;
-    if (@available(macOS 12.0, *)) {
-        content.interruptionLevel = UNNotificationInterruptionLevelPassive;
-    }
+    content.interruptionLevel = UNNotificationInterruptionLevelPassive;
     NSString *diskID = [descriptor[@"diskID"] isKindOfClass:NSString.class]
         ? descriptor[@"diskID"] : @"";
     NSString *volumeUUID = [descriptor[@"volumeUUID"] isKindOfClass:NSString.class]
@@ -8734,10 +8563,6 @@ didReceiveNotificationResponse:(UNNotificationResponse *)response
         ? MAX(0.0, MIN(100.0, percent.doubleValue)) : -1.0;
 
     contentView.needsDisplay = YES;
-}
-
-- (void)showCompletionAndQuit {
-    [self showTerminalStateAndQuit:@"success"];
 }
 
 - (NSString *)terminalAnnouncementForStatus:(NSString *)status {
