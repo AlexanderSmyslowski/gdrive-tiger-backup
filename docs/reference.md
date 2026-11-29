@@ -392,14 +392,19 @@ Version retention is enabled by default and follows a Time Machine-like cadence:
 Thinning runs only after every copy phase has completed successfully. A dry run
 only logs candidates. Retired folders are moved into the quarantine folder
 `.gdrive-versions/.retention-trash` on the backup destination and are deleted
-for good once they have been there for seven days. The system Trash is not
+for good once they have been there for seven days. The engine records the
+quarantine time after the move. Entries without a record, including ones left
+by an interrupted move or an older release, get a new grace period when the
+time can be safely recorded. The system Trash is not
 used: the Trash of an external disk or NAS share is never emptied by itself,
 so retired versions kept occupying the destination indefinitely. Set
 `GDRIVE_BACKUP_RETENTION_PURGE_DAYS` to change the grace period; `0` keeps
 quarantined folders forever. Only folders with a valid version name directly
 inside the quarantine are ever deleted. Unknown or malformed version folder
 names are always kept. Set `GDRIVE_BACKUP_RETENTION=0` to disable automatic
-thinning.
+thinning. When different releases share a destination or an older one is
+restored, disable purging on the older clients until they are updated so the
+new quarantine records govern deletion.
 
 ## Housekeeping
 

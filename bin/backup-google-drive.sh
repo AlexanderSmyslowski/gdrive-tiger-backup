@@ -252,6 +252,7 @@ ANIMATION_SENTINEL=""
 PROGRESS_FILE=""
 RUN_STATE_FILE="${GDRIVE_BACKUP_RUN_STATE_FILE:-}"
 RUN_STATE_IS_TEMP=0
+RUN_LOCK_OWNED=0
 RUN_STATE_OVERRIDE=""
 RUN_OUTCOME="failure"
 RUN_STATE_REASON=""
@@ -304,6 +305,7 @@ RETENTION_TRASH_BIN="${GDRIVE_BACKUP_RETENTION_TRASH_BIN-}"
 # Days a retired version state stays in the quarantine folder before it is
 # deleted for good. 0 keeps quarantined states forever.
 RETENTION_PURGE_DAYS="${GDRIVE_BACKUP_RETENTION_PURGE_DAYS-7}"
+RETENTION_QUARANTINE_STAMP=".gdrive-quarantined-at"
 # Abort before copying when the destination has less free space than this.
 MIN_FREE_MB="${GDRIVE_BACKUP_MIN_FREE_MB-1024}"
 SCHEDULE_MODE="$(lowercase "${GDRIVE_BACKUP_SCHEDULE:-manual}")"
@@ -462,6 +464,18 @@ acquire_run_lock() {
   # shellcheck disable=SC2016 # The single quotes hold Perl code, not shell.
   "$PERL_BIN" -MFcntl=:flock -e \
     'open(my $fh, ">&=", 9) or exit 2; flock($fh, LOCK_EX | LOCK_NB) or exit 1; exit 0'
+}
+
+take_run_lock() {
+  [[ "$RUN_LOCK_OWNED" == "0" ]] || return 0
+  if ! exec 9>>"$LOCK"; then
+    return 1
+  fi
+  if ! acquire_run_lock; then
+    exec 9>&-
+    return 1
+  fi
+  RUN_LOCK_OWNED=1
 }
 
 # Status only: is a backup holding the run lock right now? Opens the lock file
@@ -1255,6 +1269,35 @@ merge_retention_candidate_into_keeper() {
   log "Aufbewahrung: neueste Dateiversionen zusammengefuehrt: ${source##*/} -> ${keeper##*/} ($bucket)"
 }
 
+# Record a timestamp only after the move. A missing record must never inherit
+# the active version's mtime, which can already be older than the grace period.
+record_quarantine_time() {
+  local path="$1" stamp retired_at temporary
+  stamp="$path/$RETENTION_QUARANTINE_STAMP"
+  [[ ! -e "$stamp" && ! -L "$stamp" ]] || return 1
+  validate_retention_destination_identity "$path" || return 1
+  retired_at="$(date '+%s')" || return 1
+  [[ "$retired_at" =~ ^[1-9][0-9]{0,11}$ ]] || return 1
+  temporary="$(umask 077; mktemp "$stamp.XXXXXX")" || return 1
+  if ! printf '%s\n' "$retired_at" >"$temporary" || ! /bin/mv -f "$temporary" "$stamp"; then
+    cleanup_temp_file "$temporary"
+    return 1
+  fi
+}
+
+quarantine_retention_candidate() {
+  local source="$1" destination="$2"
+  # A restored version may carry an old record; it cannot certify a new move.
+  [[ ! -e "$source/$RETENTION_QUARANTINE_STAMP" &&
+     ! -L "$source/$RETENTION_QUARANTINE_STAMP" ]] || return 1
+  # Older readers use directory mtime. Refresh it before rename so a crash
+  # before the new record is written still leaves the old grace check intact.
+  /usr/bin/touch -m "$source" || return 1
+  /bin/mv "$source" "$destination" || return 1
+  record_quarantine_time "$destination" ||
+    log "WARNUNG: Quarantaenezeitpunkt fehlt; die Schonfrist beginnt erst nach der naechsten sicheren Erfassung."
+}
+
 move_retention_candidate() {
   local path="$1"
   local reason="$2"
@@ -1302,12 +1345,10 @@ move_retention_candidate() {
     esac
     if [[ -e "$quarantine_target" || -L "$quarantine_target" ]] ||
        ! validate_retention_destination_identity "$physical_path" "$quarantine_target" ||
-       ! /bin/mv "$physical_path" "$quarantine_target"; then
+       ! quarantine_retention_candidate "$physical_path" "$quarantine_target"; then
       log "FEHLER: Verschluesselter Aufbewahrungskandidat bleibt erhalten: $name"
       return 1
     fi
-    # The modification time marks the start of the grace period.
-    /usr/bin/touch "$quarantine_target" 2>/dev/null || true
     log "Aufbewahrung: verschluesselter Stand in Quarantaene verschoben: $name ($reason)."
     return 0
   fi
@@ -1335,18 +1376,15 @@ move_retention_candidate() {
     log "FEHLER: Aufbewahrungs-Quarantaene kann nicht angelegt werden: $quarantine"
     return 1
   fi
-  if [[ -e "$quarantine_target" ]]; then
+  if [[ -e "$quarantine_target" || -L "$quarantine_target" ]]; then
     log "FEHLER: Aufbewahrungskandidat bleibt erhalten; Quarantaeneziel existiert bereits: $name"
     return 1
   fi
   if ! validate_retention_destination_identity "$path" "$quarantine_target" ||
-     ! /bin/mv "$path" "$quarantine_target"; then
+     ! quarantine_retention_candidate "$path" "$quarantine_target"; then
     log "FEHLER: Aufbewahrungskandidat konnte nicht in die Quarantaene verschoben werden: $name"
     return 1
   fi
-  # The modification time marks the start of the grace period.
-  /usr/bin/touch "$quarantine_target" 2>/dev/null || true
-
   log "Aufbewahrung: $name nach .retention-trash verschoben ($reason)."
 }
 
@@ -1370,7 +1408,7 @@ trash_retention_path() {
 purge_retention_quarantine() {
   local quarantine="$1"
   local require_version_name="$2"
-  local now_epoch limit path name stamped purged=0 kept=0
+  local now_epoch limit path name stamp stamped purged=0 kept=0
 
   [[ "$RETENTION_PURGE_DAYS" != "0" ]] || return 0
   [[ -d "$quarantine" && ! -L "$quarantine" ]] || return 0
@@ -1387,8 +1425,22 @@ purge_retention_quarantine() {
       kept=$((kept + 1))
       continue
     fi
-    stamped="$(platform_stat_mtime "$path" 2>/dev/null || true)"
-    if [[ ! "$stamped" =~ ^[0-9]+$ ]] || (( now_epoch - stamped < limit )); then
+    stamp="$path/$RETENTION_QUARANTINE_STAMP"
+    if [[ ! -e "$stamp" && ! -L "$stamp" ]]; then
+      # Old releases and a crash after rename can both leave an unmarked
+      # entry. Start a new grace period instead of guessing when it moved.
+      if [[ "$DRY_RUN" == "0" ]] &&
+          validate_configured_apfs_tree "$path" &&
+          validate_encrypted_destination_tree "$path"; then
+        record_quarantine_time "$path" ||
+          log "WARNUNG: Quarantaenezeitpunkt konnte nicht erfasst werden: $(safe_name "$name")"
+      fi
+      kept=$((kept + 1))
+      continue
+    fi
+    if [[ ! -f "$stamp" || -L "$stamp" ]] ||
+        ! stamped="$(head -c 32 "$stamp" 2>/dev/null)" ||
+        [[ ! "$stamped" =~ ^[1-9][0-9]{0,11}$ ]] || (( now_epoch - stamped < limit )); then
       kept=$((kept + 1))
       continue
     fi
@@ -2403,8 +2455,8 @@ append_run_history() {
 
 # Status document built from the last-run summary and the run history:
 #   status          success | failure | running | cancelled | interrupted | never
-#                   ("interrupted" also when the summary still says running but
-#                   no backup holds the run lock: power loss, a killed VM)
+#                   ("interrupted" when a running summary has no live PID or
+#                   the run lock is no longer held: power loss, a killed VM)
 #   last_run        {status, started_at, finished_at, target, reason, trigger}
 #   last_success_at epoch or null
 #   progress        while running: {area, phase ("2/3"), percent, detail,
@@ -2424,16 +2476,22 @@ status_document() {
   if [[ -f "$RUN_HISTORY_FILE" && ! -L "$RUN_HISTORY_FILE" ]]; then
     history_text="$(tail -n "$RUN_HISTORY_MAX_LINES" "$RUN_HISTORY_FILE")"
   fi
-  local lock_held=0 progress_text="" progress_file
-  run_lock_is_held && lock_held=1
+  local run_alive=0 summary_pid progress_text="" progress_file
+  if run_lock_is_held; then
+    # The lock can belong to another invocation after an interrupted run.
+    summary_pid="$(awk 'sub(/^pid=/, "") { pid = $0 } END { print pid }' <<<"$summary_text")"
+    if [[ "$summary_pid" =~ ^[1-9][0-9]{0,9}$ ]] && kill -0 "$summary_pid" 2>/dev/null; then
+      run_alive=1
+    fi
+  fi
   # Live progress of the running backup (the same file the Mac app reads).
   progress_file="${DURABLE_PROGRESS_FILE:-${SUMMARY_STATE_FILE%/*}/current-progress.status}"
-  if [[ "$lock_held" == "1" && -f "$progress_file" && ! -L "$progress_file" ]]; then
+  if [[ "$run_alive" == "1" && -f "$progress_file" && ! -L "$progress_file" ]]; then
     progress_text="$(head -c 16384 "$progress_file")"
   fi
   jq -n --arg summary "$summary_text" --arg history "$history_text" \
         --arg schedule "$SCHEDULE_MODE" --arg paused "${GDRIVE_BACKUP_PAUSED:-0}" \
-        --arg lock_held "$lock_held" --arg progress "$progress_text" '
+        --arg run_alive "$run_alive" --arg progress "$progress_text" '
     def num: if type == "string" and test("^[0-9]{1,12}$") then tonumber else null end;
     def target_name: if . == "apfs" then "disk" else . end;
     ($summary | split("\n") | map(capture("^(?<key>[a-z_]+)=(?<value>.*)$")?) | from_entries) as $s
@@ -2441,7 +2499,7 @@ status_document() {
         | map({finished: (.[1] | num), status: .[2], target: (.[3] | target_name), destination: .[4],
                device: (if length >= 9 and .[8] != "" then .[8] else null end)})
         | map(select(.finished != null))) as $runs
-    | (if $s.status == "running" and $lock_held != "1" then "interrupted" else $s.status end) as $run_status
+    | (if $s.status == "running" and $run_alive != "1" then "interrupted" else $s.status end) as $run_status
     | {
         status: (if ($s | length) == 0 then "never" else ($run_status // "never") end),
         last_run: (if ($s | length) == 0 then null else {
@@ -2449,7 +2507,9 @@ status_document() {
           target: ($s.target | target_name), reason: $s.reason, trigger: $s.trigger } end),
         last_success_at: ($s.last_success_at | num),
         progress: (($progress | split("\n") | map(capture("^(?<key>[a-z_]+)=(?<value>.*)$")?) | from_entries) as $p
-          | if $run_status != "running" or ($p | length) == 0 then null else {
+          | if $run_status != "running" or $p.protocol != "1" or $p.status == "finished"
+               or ($s.pid | num) == null or ($s.started_at | num) == null
+               or $p.pid != $s.pid or $p.started_at != $s.started_at then null else {
               area: $p.label, phase: $p.phase, percent: ($p.percent | num), detail: $p.detail,
               updated_at: ($p.updated_at | num) } end),
         schedule: $schedule,
@@ -2488,12 +2548,12 @@ print_status() {
         def age($t): if $t == null then null else (($now - $t) / 3600 | floor) end;
         (age(.last_success_at)) as $hours
         | (if .status == "running" then "running"
-           elif .status == "failure" then "failure"
+           elif .status == "failure" or .status == "cancelled" or .status == "interrupted" then .status
            elif .last_success_at == null then "never"
            elif $hours >= 36 then "stale"
            else "success" end) as $class
         | {
-            text: ({running: "↻", failure: "✕", never: "–", stale: "!", success: "✓"}[$class]
+            text: ({running: "↻", failure: "✕", cancelled: "!", interrupted: "!", never: "–", stale: "!", success: "✓"}[$class]
                    + (if $class == "running" and .progress.percent != null then " " + (.progress.percent | tostring) + "%"
                       elif $hours == null then "" else " " + ($hours | tostring) + "h" end)),
             alt: $class,
@@ -2569,10 +2629,12 @@ daily_window_start_epoch() {
 #   exhausted - the window used all of its attempts
 # Any uncertainty falls back to "primary", which is the previous behavior.
 classify_daily_schedule_run() {
-  local now="$RUN_STARTED_AT" window key value
+  local now window key value
   local success="" generic="" generic_target="" recorded_window="" recorded_attempts=""
 
   DAILY_RUN_KIND="primary"
+  # A run can finish while this invocation is still waiting to reach the lock.
+  now="$(date '+%s')" || return 0
   [[ "$now" =~ ^[0-9]+$ ]] && (( now > 0 )) || return 0
   window="$(daily_window_start_epoch "$now")" || return 0
   if [[ -f "$SUMMARY_STATE_FILE" && ! -L "$SUMMARY_STATE_FILE" ]]; then
@@ -2652,6 +2714,10 @@ finish_run_state() {
   fi
   local summary_status=0
   write_run_state "$status" "$exit_status"
+  [[ "$DRY_RUN" == "0" && "$SETUP_UI" == "0" && "$status" != "skipped" ]] || return 2
+  # Report a preflight failure to its caller even when a different run owns
+  # the shared summary, history and notifications.
+  take_run_lock || return 2
   write_last_run_summary "$status" "$exit_status" || summary_status=$?
   notify_run_outcome "$status"
   # The history is informational: a failure there is logged but never changes
@@ -3840,8 +3906,7 @@ exec 8>&-
 # or interferes with a running backup, which seeds the history itself.
 if [[ "$INIT_HISTORY" == "1" ]]; then
   [[ -n "$RUN_HISTORY_FILE" && ! -e "$RUN_HISTORY_FILE" && ! -L "$RUN_HISTORY_FILE" ]] || exit 0
-  exec 9>"$LOCK" || exit 1
-  acquire_run_lock || exit 0
+  take_run_lock || exit 0
   [[ ! -e "$RUN_HISTORY_FILE" && ! -L "$RUN_HISTORY_FILE" ]] || exit 0
   history_directory="${RUN_HISTORY_FILE%/*}"
   [[ "$history_directory" != "$RUN_HISTORY_FILE" ]] || history_directory="."
@@ -3962,6 +4027,24 @@ if [[ "$SETUP_UI" == "1" ]]; then
   exit 69
 fi
 
+if [[ "$BACKUP_TARGET" == "invalid" ]]; then
+  log "FEHLER: Ungueltiger Zieltyp '$REQUESTED_BACKUP_TARGET'. Erlaubt sind 'apfs' und 'nas'."
+  exit 64
+fi
+sleep "$MOUNT_SETTLE_SECONDS"
+
+if ! command -v flock >/dev/null 2>&1 && [[ ! -x "$PERL_BIN" ]]; then
+  log "FEHLER: Weder 'flock' noch '$PERL_BIN' gefunden."
+  exit 127
+fi
+
+if ! take_run_lock; then
+  log "Backup laeuft bereits; ueberspringe."
+  RUN_OUTCOME="skipped"
+  RUN_STATE_REASON="already_running"
+  exit 0
+fi
+
 if [[ "$BACKUP_TRIGGER" == "schedule" && "$SCHEDULE_MODE" == "daily" &&
       "$DRY_RUN" == "0" ]]; then
   classify_daily_schedule_run
@@ -3990,11 +4073,6 @@ if [[ "$resolve_status" != "0" ]]; then
   exit "$resolve_status"
 fi
 log "Start: remote=${REMOTE}: dry_run=$DRY_RUN target=$BACKUP_TARGET mount=$VOLUME dest=$DEST_ROOT"
-if [[ "$BACKUP_TARGET" == "invalid" ]]; then
-  log "FEHLER: Ungueltiger Zieltyp '$REQUESTED_BACKUP_TARGET'. Erlaubt sind 'apfs' und 'nas'."
-  exit 64
-fi
-sleep "$MOUNT_SETTLE_SECONDS"
 
 for cmd in rclone jq ${PLATFORM_REQUIRED_TOOLS[@]+"${PLATFORM_REQUIRED_TOOLS[@]}"}; do
   if ! command -v "$cmd" >/dev/null 2>&1; then
@@ -4002,18 +4080,7 @@ for cmd in rclone jq ${PLATFORM_REQUIRED_TOOLS[@]+"${PLATFORM_REQUIRED_TOOLS[@]}
     exit 127
   fi
 done
-if ! command -v flock >/dev/null 2>&1 && [[ ! -x "$PERL_BIN" ]]; then
-  log "FEHLER: Weder 'flock' noch '$PERL_BIN' gefunden."
-  exit 127
-fi
 
-exec 9>"$LOCK"
-if ! acquire_run_lock; then
-  log "Backup laeuft bereits; ueberspringe."
-  RUN_OUTCOME="skipped"
-  RUN_STATE_REASON="already_running"
-  exit 0
-fi
 rotate_log_if_needed "$LOG_MAX_BYTES"
 prepare_run_tmpdir
 start_stall_watchdog
