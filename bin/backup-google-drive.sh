@@ -4064,13 +4064,6 @@ if [[ "$BACKUP_TRIGGER" == "schedule" && "$SCHEDULE_MODE" == "daily" &&
   esac
 fi
 
-for cmd in rclone jq ${PLATFORM_REQUIRED_TOOLS[@]+"${PLATFORM_REQUIRED_TOOLS[@]}"}; do
-  if ! command -v "$cmd" >/dev/null 2>&1; then
-    log "FEHLER: '$cmd' nicht gefunden."
-    exit 127
-  fi
-done
-
 resolve_status=0
 resolve_configured_apfs_volume || resolve_status=$?
 if [[ "$resolve_status" != "0" ]]; then
@@ -4080,6 +4073,14 @@ if [[ "$resolve_status" != "0" ]]; then
   exit "$resolve_status"
 fi
 log "Start: remote=${REMOTE}: dry_run=$DRY_RUN target=$BACKUP_TARGET mount=$VOLUME dest=$DEST_ROOT"
+
+for cmd in rclone jq ${PLATFORM_REQUIRED_TOOLS[@]+"${PLATFORM_REQUIRED_TOOLS[@]}"}; do
+  if ! command -v "$cmd" >/dev/null 2>&1; then
+    log "FEHLER: '$cmd' nicht gefunden."
+    exit 127
+  fi
+done
+
 rotate_log_if_needed "$LOG_MAX_BYTES"
 prepare_run_tmpdir
 start_stall_watchdog
