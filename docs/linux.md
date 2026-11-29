@@ -154,6 +154,20 @@ list. It shows `✓ 3h` (hours since the last success), `✕` after a failure,
 `↻` while a backup runs and `!` when the last success is older than 36 hours,
 with CSS classes `success`, `failure`, `running`, `stale` and `never`.
 
+## Omarchy
+
+The [Drive Backup plugin for Omarchy](https://github.com/AlexanderSmyslowski/omarchy-drive-backup)
+puts the backup state in the bar and the common actions in a panel. Install it
+with:
+
+```bash
+omarchy plugin add https://github.com/AlexanderSmyslowski/omarchy-drive-backup.git --enable
+```
+
+<p align="center">
+  <img src="images/omarchy-plugin.png" width="560" alt="Drive Backup panel in the Omarchy bar: state, last run, schedule, the destination, and buttons for Back up now, Dry run, Show log and Connect Google">
+</p>
+
 ## Omarchy menu
 
 `drive-backup omarchy-menu` adds a **Drive Backup** submenu to the
