@@ -93,7 +93,7 @@ fi
 # A summary left at "running" by a power loss reads as interrupted, unless a
 # backup really holds the run lock.
 left="$WORK/left.status"
-printf 'protocol=1\nstatus=running\nstarted_at=%s\n' "$((now - 600))" >"$left"
+printf 'protocol=1\nstatus=running\npid=%s\nstarted_at=%s\n' "$$" "$((now - 600))" >"$left"
 lock="$WORK/run.lock"
 : >"$lock"
 status_of() {
@@ -113,9 +113,12 @@ fi
 progress_free=""
 progress_held=""
 progress_waybar=""
+progress_mismatch=""
+orphan_status=""
 plock="$WORK/progress.lock"
 : >"$plock"
-printf 'protocol=1\nlabel=Shared Drive\nphase=3/3\npercent=37\ndetail=29 GiB / 81 GiB\nupdated_at=%s\n' "$now" >"$WORK/current-progress.status"
+printf 'protocol=1\npid=%s\nstarted_at=%s\nlabel=Shared Drive\nphase=3/3\npercent=37\ndetail=29 GiB / 81 GiB\nupdated_at=%s\n' \
+  "$$" "$((now - 600))" "$now" >"$WORK/current-progress.status"
 progress_free="$(env HOME="$WORK/home" GDRIVE_BACKUP_CONFIG=/dev/null GDRIVE_BACKUP_SUMMARY_STATE_FILE="$left" \
   GDRIVE_BACKUP_HISTORY_FILE="$WORK/none.tsv" GDRIVE_BACKUP_LOG="$WORK/backup.log" \
   GDRIVE_BACKUP_LOCK="$plock" /bin/bash "$ENGINE" --status-json | jq -c '.progress')"
@@ -129,6 +132,17 @@ if command -v flock >/dev/null 2>&1; then
   progress_waybar="$(env HOME="$WORK/home" GDRIVE_BACKUP_CONFIG=/dev/null GDRIVE_BACKUP_SUMMARY_STATE_FILE="$left" \
     GDRIVE_BACKUP_HISTORY_FILE="$WORK/none.tsv" GDRIVE_BACKUP_LOG="$WORK/backup.log" \
     GDRIVE_BACKUP_LOCK="$plock" /bin/bash "$ENGINE" --waybar | jq -r '.text')"
+  # The new lock holder has published its progress but not its summary yet.
+  printf 'protocol=1\npid=12346\nstarted_at=%s\nphase=2/3\npercent=87\n' "$now" >"$WORK/current-progress.status"
+  progress_mismatch="$(env HOME="$WORK/home" GDRIVE_BACKUP_CONFIG=/dev/null GDRIVE_BACKUP_SUMMARY_STATE_FILE="$left" \
+    GDRIVE_BACKUP_HISTORY_FILE="$WORK/none.tsv" GDRIVE_BACKUP_LOG="$WORK/backup.log" \
+    GDRIVE_BACKUP_LOCK="$plock" /bin/bash "$ENGINE" --status-json | jq -c '.progress')"
+  # An unrelated lock holder must not revive a dead run, even with matching records.
+  printf 'protocol=1\nstatus=running\npid=2147483647\nstarted_at=%s\n' "$now" >"$left"
+  printf 'protocol=1\npid=2147483647\nstarted_at=%s\nphase=2/3\npercent=87\n' "$now" >"$WORK/current-progress.status"
+  orphan_status="$(env HOME="$WORK/home" GDRIVE_BACKUP_CONFIG=/dev/null GDRIVE_BACKUP_SUMMARY_STATE_FILE="$left" \
+    GDRIVE_BACKUP_HISTORY_FILE="$WORK/none.tsv" GDRIVE_BACKUP_LOG="$WORK/backup.log" \
+    GDRIVE_BACKUP_LOCK="$plock" /bin/bash "$ENGINE" --status-json | jq -c '[.status, .progress]')"
   kill "$holder" 2>/dev/null; wait "$holder" 2>/dev/null
 fi
 if [[ "$progress_free" == "null" && ( -z "$progress_held" ||
@@ -143,6 +157,35 @@ if [[ "$free_state" == "interrupted interrupted" && ( -z "$held_state" || "$held
 else
   fail "left running: free=$free_state held=$held_state"
 fi
+
+if [[ -n "$progress_mismatch" ]]; then
+  if [[ "$progress_mismatch" == "null" ]]; then
+    pass "progress from a different run is hidden"
+  else
+    fail "progress came from a different run: $progress_mismatch"
+  fi
+fi
+
+if [[ -n "$orphan_status" ]]; then
+  if [[ "$orphan_status" == '["interrupted",null]' ]]; then
+    pass "another lock holder cannot revive a dead backup"
+  else
+    fail "a dead backup appeared active: $orphan_status"
+  fi
+fi
+
+for outcome in cancelled interrupted; do
+  case "$outcome" in cancelled) stored=cancelled ;; interrupted) stored=running ;; esac
+  printf 'protocol=1\nstatus=%s\nstarted_at=%s\nlast_success_at=%s\n' \
+    "$stored" "$now" "$((now - 3600))" >"$summary"
+  waybar="$(run_engine --waybar)"
+  if [[ "$(jq -r '.class' <<<"$waybar")" == "$outcome" &&
+        "$(jq -r '.tooltip' <<<"$waybar")" == *"Last success:"* ]]; then
+    pass "Waybar shows $outcome separately from the previous success"
+  else
+    fail "Waybar $outcome: $waybar"
+  fi
+done
 
 if (( failures > 0 )); then
   printf '%d status output test(s) failed.\n' "$failures"
