@@ -9,7 +9,7 @@ Drive on an external disk or a NAS, on a schedule, with earlier versions kept
 and a clear status. No Terminal needed.
 
 <p align="center">
-  <img src="docs/images/overview.png" width="560" alt="Overview window: last backup completed, next run, and backups per destination for a Samsung SSD, a NAS and a WD hard disk">
+  <img src="docs/images/overview.png" width="560" alt="Overview window in the current macOS look: last backup completed, next run, and backups per destination for a Samsung SSD, a NAS and a WD hard disk">
 </p>
 
 ## Why
@@ -42,6 +42,12 @@ and a clear status. No Terminal needed.
 
 <p align="center">
   <img src="docs/images/overview-history.png" width="560" alt="A destination expanded to its last eight runs with date, duration and outcome">
+</p>
+
+Prefer 2005? Switch the look to Tiger under Settings or the View menu.
+
+<p align="center">
+  <img src="docs/images/overview-tiger.png" width="560" alt="The same overview in the Tiger look of Mac OS X 10.4: pinstripes, glossy blue buttons and a green check orb">
 </p>
 
 ## Quick start
