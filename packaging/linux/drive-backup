@@ -7,6 +7,7 @@
 #   drive-backup run          back up now
 #   drive-backup check        dry run: show what would be copied
 #   drive-backup status [--json]
+#   drive-backup schedule manual|hourly|daily
 #   drive-backup waybar       one JSON line for a Waybar custom module
 #   drive-backup log          follow the backup log
 #   drive-backup omarchy-menu add a Drive Backup submenu to the Omarchy menu
@@ -401,30 +402,22 @@ setup() {
 
   # 3. Schedule.
   local schedule
-  read -r -p $'\nBack up automatically every day from 20:00 (missed days are caught up)? [Y/n]: ' schedule
-  if [[ "${schedule:-y}" =~ ^[Yy] ]]; then
-    settings+=("GDRIVE_BACKUP_SCHEDULE=daily")
-  else
-    settings+=("GDRIVE_BACKUP_SCHEDULE=manual")
-  fi
-  settings+=("GDRIVE_BACKUP_VERSIONING=1" "GDRIVE_BACKUP_RETENTION=1" "GDRIVE_BACKUP_CONFIRM=0")
+  read -r -p $'\nSchedule: [D]aily from 20:00, [H]ourly, or [M]anual [D]: ' schedule
+  case "${schedule:-d}" in
+    [DdYy]*) schedule=daily ;;
+    [Hh]*) schedule=hourly ;;
+    [MmNn]*) schedule=manual ;;
+    *) die "choose daily, hourly, or manual" ;;
+  esac
+  settings+=("GDRIVE_BACKUP_SCHEDULE=$schedule" "GDRIVE_BACKUP_VERSIONING=1" "GDRIVE_BACKUP_RETENTION=1" "GDRIVE_BACKUP_CONFIRM=0")
   write_config "${settings[@]}"
   printf '\nSaved %s\n' "$CONFIG_FILE"
 
-  if [[ "${schedule:-y}" =~ ^[Yy] ]]; then
-    if command -v systemctl >/dev/null &&
-       systemctl --user daemon-reload 2>/dev/null &&
-       systemctl --user enable --now drive-backup.timer 2>/dev/null; then
-      printf 'Daily schedule enabled (systemctl --user list-timers drive-backup.timer).\n'
-    else
-      printf 'Could not reach the systemd user session. Enable the schedule later with:\n'
-      printf '  systemctl --user enable --now drive-backup.timer\n'
-    fi
-  else
-    if command -v systemctl >/dev/null; then
-      systemctl --user disable --now drive-backup.timer 2>/dev/null || true
-    fi
-    printf 'Automatic schedule disabled (manual mode).\n'
+  if ! command -v systemctl >/dev/null 2>&1 ||
+      ! systemctl --user daemon-reload 2>/dev/null ||
+      ! "$ENGINE" "--set-schedule=$schedule"; then
+    printf 'Schedule not applied. After the user timer is available, run:\n'
+    printf '  drive-backup schedule %s\n' "$schedule"
   fi
   printf '\nNext: "drive-backup check" for a dry run, then "drive-backup run".\n'
 }
@@ -523,10 +516,14 @@ case "${1:-status}" in
     if [[ "${2:-}" == "--json" ]]; then exec "$ENGINE" --status-json; fi
     exec "$ENGINE" --status
     ;;
+  schedule)
+    [[ "$#" == "2" ]] || die "usage: drive-backup schedule manual|hourly|daily"
+    exec "$ENGINE" "--set-schedule=$2"
+    ;;
   waybar) exec "$ENGINE" --waybar ;;
   log) exec tail -n 50 -F "$STATE_DIR/backup.log" ;;
   omarchy-menu) add_omarchy_menu ;;
   agent) start_agent_setup ;;
-  -h|--help|help) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//' ;;
+  -h|--help|help) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//' ;;
   *) die "unknown command: $1 (try --help)" ;;
 esac
