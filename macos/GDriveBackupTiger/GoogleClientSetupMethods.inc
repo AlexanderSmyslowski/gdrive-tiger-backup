@@ -222,6 +222,7 @@ static NSString *const GDTGoogleClientStoreName = @"google-oauth-client.json";
             NSString *reason = result[@"reason"];
             NSString *key = [reason isEqualToString:@"connected"] ? @"setupConnectDone"
                 : [reason isEqualToString:@"backupRunning"] ? @"googleClientBackupRunning"
+                : [reason isEqualToString:@"configEncrypted"] ? @"googleClientConfigEncrypted"
                 : @"setupConnectFailed";
             strongSelf.statusField.stringValue = T(strongSelf.language ?: @"en", key);
             // A re-check would replace the "backup running" hint at once;

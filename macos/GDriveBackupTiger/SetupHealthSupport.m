@@ -2,7 +2,9 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
+#include <stdlib.h>
 #include <sys/file.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 static NSDictionary<NSString *, id> *GDTSetupRow(NSString *status,
@@ -417,6 +419,164 @@ static void GDTReleaseBackupLock(int descriptor) {
     }
 }
 
+/// The configuration file rclone reports: the last line of `rclone config file`.
+static NSString *GDTRcloneConfigPathFromResult(NSDictionary<NSString *, id> *result) {
+    if ([result[@"status"] integerValue] != 0 || ![result[@"output"] isKindOfClass:NSString.class]) {
+        return nil;
+    }
+    NSString *path = nil;
+    for (NSString *line in [result[@"output"] componentsSeparatedByCharactersInSet:
+            NSCharacterSet.newlineCharacterSet]) {
+        NSString *trimmed = [line stringByTrimmingCharactersInSet:
+            NSCharacterSet.whitespaceCharacterSet];
+        if (trimmed.length) path = trimmed;
+    }
+    return [path hasPrefix:@"/"] ? path : nil;
+}
+
+/// YES when the file is an rclone configuration encrypted with a password,
+/// which this app must not rewrite as plain text.
+static BOOL GDTRcloneConfigIsEncrypted(NSString *path) {
+    NSFileHandle *handle = [NSFileHandle fileHandleForReadingAtPath:path];
+    NSData *head = [handle readDataOfLength:256];
+    [handle closeFile];
+    if (!head.length) return NO;
+    return [head rangeOfData:[@"RCLONE_ENCRYPT" dataUsingEncoding:NSUTF8StringEncoding]
+                     options:0 range:NSMakeRange(0, head.length)].location != NSNotFound;
+}
+
+static BOOL GDTRcloneConfigLineIsHeader(NSString *line) {
+    NSString *trimmed = [line stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
+    return [trimmed hasPrefix:@"["] && [trimmed hasSuffix:@"]"];
+}
+
+static NSString *GDTRcloneConfigLineKey(NSString *line) {
+    NSRange separator = [line rangeOfString:@"="];
+    if (separator.location == NSNotFound) return nil;
+    NSString *key = [[line substringToIndex:separator.location]
+        stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
+    return key.length ? key : nil;
+}
+
+/// The "key = value" lines of section `name` in rclone configuration text.
+static NSArray<NSString *> *GDTRcloneConfigSectionLines(NSString *text, NSString *name) {
+    NSString *header = [NSString stringWithFormat:@"[%@]", name];
+    NSMutableArray<NSString *> *lines = [NSMutableArray array];
+    BOOL inside = NO;
+    for (NSString *raw in [text componentsSeparatedByString:@"\n"]) {
+        NSString *line = [raw stringByTrimmingCharactersInSet:
+            NSCharacterSet.whitespaceAndNewlineCharacterSet];
+        if (GDTRcloneConfigLineIsHeader(line)) {
+            inside = [line isEqualToString:header];
+            continue;
+        }
+        if (inside && GDTRcloneConfigLineKey(line) && ![line hasPrefix:@"#"] && ![line hasPrefix:@";"]) {
+            [lines addObject:line];
+        }
+    }
+    return lines;
+}
+
+/// Configuration text with section `name` replaced by `sectionLines` plus the
+/// keys of the old section that the new lines do not set (root_folder_id,
+/// team_drive, ...). Every other line, and so every other remote, stays
+/// byte for byte. A missing section is appended.
+static NSString *GDTRcloneConfigReplacingSection(NSString *text, NSString *name,
+                                                 NSArray<NSString *> *sectionLines) {
+    NSString *header = [NSString stringWithFormat:@"[%@]", name];
+    NSMutableSet<NSString *> *newKeys = [NSMutableSet set];
+    for (NSString *line in sectionLines) {
+        NSString *key = GDTRcloneConfigLineKey(line);
+        if (key) [newKeys addObject:key];
+    }
+    NSMutableArray<NSString *> *kept = [NSMutableArray array];
+    NSMutableArray<NSString *> *output = [NSMutableArray array];
+    NSInteger insertAt = -1;
+    BOOL inside = NO;
+    NSArray<NSString *> *lines = text.length ? [text componentsSeparatedByString:@"\n"] : @[];
+    for (NSString *raw in lines) {
+        NSString *line = [raw stringByTrimmingCharactersInSet:
+            NSCharacterSet.whitespaceAndNewlineCharacterSet];
+        if (GDTRcloneConfigLineIsHeader(line)) {
+            inside = [line isEqualToString:header];
+            if (inside) {
+                if (insertAt < 0) insertAt = (NSInteger)output.count;
+                continue;
+            }
+        } else if (inside) {
+            NSString *key = GDTRcloneConfigLineKey(line);
+            // Kept keys stay exactly as they were written.
+            if (key && ![newKeys containsObject:key] && ![line hasPrefix:@"#"] &&
+                ![line hasPrefix:@";"] && ![kept containsObject:raw]) {
+                [kept addObject:raw];
+            }
+            continue;
+        }
+        [output addObject:raw];
+    }
+    NSMutableArray<NSString *> *section = [NSMutableArray arrayWithObject:header];
+    [section addObjectsFromArray:sectionLines];
+    [section addObjectsFromArray:kept];
+    if (insertAt >= 0) {
+        // Keep one blank line before the remote that followed.
+        if ((NSUInteger)insertAt < output.count) [section addObject:@""];
+        [output replaceObjectsInRange:NSMakeRange((NSUInteger)insertAt, 0) withObjectsFromArray:section];
+    } else {
+        while (output.count && [output.lastObject length] == 0) [output removeLastObject];
+        if (output.count) [output addObject:@""];
+        [output addObjectsFromArray:section];
+    }
+    NSString *joined = [output componentsJoinedByString:@"\n"];
+    return [joined hasSuffix:@"\n"] ? joined : [joined stringByAppendingString:@"\n"];
+}
+
+/// Writes data to path through a 0600 temporary file in the same folder and
+/// a rename, so the file is either the old or the complete new text.
+static BOOL GDTWriteFileAtomicallyPrivate(NSData *data, NSString *path) {
+    NSString *template = [path stringByAppendingString:@".XXXXXX"];
+    char *buffer = strdup(template.fileSystemRepresentation);
+    if (!buffer) return NO;
+    int descriptor = mkstemp(buffer);
+    NSString *temporary = descriptor >= 0
+        ? [NSFileManager.defaultManager stringWithFileSystemRepresentation:buffer length:strlen(buffer)] : nil;
+    free(buffer);
+    if (descriptor < 0) return NO;
+    BOOL written = fchmod(descriptor, 0600) == 0;
+    const uint8_t *bytes = data.bytes;
+    size_t remaining = data.length;
+    while (written && remaining > 0) {
+        ssize_t count = write(descriptor, bytes, remaining);
+        if (count < 0 && errno == EINTR) continue;
+        if (count <= 0) {
+            written = NO;
+            break;
+        }
+        bytes += count;
+        remaining -= (size_t)count;
+    }
+    written = written && fsync(descriptor) == 0;
+    written = close(descriptor) == 0 && written;
+    if (!written || rename(temporary.fileSystemRepresentation, path.fileSystemRepresentation) != 0) {
+        unlink(temporary.fileSystemRepresentation);
+        return NO;
+    }
+    return YES;
+}
+
+/// Writes the sign-in config with the client into a new private file. The
+/// secret only ever reaches rclone through this file, never as an argument
+/// or in the environment, where other local accounts could read it.
+static BOOL GDTWriteSignInConfig(NSString *path, NSString *clientID, NSString *clientSecret) {
+    NSData *data = [[NSString stringWithFormat:
+        @"[signin]\ntype = drive\nclient_id = %@\nclient_secret = %@\nscope = drive.readonly\n",
+        clientID, clientSecret] dataUsingEncoding:NSUTF8StringEncoding];
+    int descriptor = open(path.fileSystemRepresentation,
+                          O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
+    if (descriptor < 0) return NO;
+    BOOL written = write(descriptor, data.bytes, data.length) == (ssize_t)data.length;
+    return close(descriptor) == 0 && written;
+}
+
 @implementation GDTSetupHealthChecker
 
 - (BOOL)homebrewAvailable {
@@ -436,71 +596,96 @@ static NSDictionary<NSString *, id> *GDTConnectResult(NSInteger status, NSString
     NSData *probe = [NSJSONSerialization dataWithJSONObject:@{@"installed": @{
         @"client_id": clientID ?: @"", @"client_secret": clientSecret ?: @""}}
         options:0 error:nil];
+    NSCharacterSet *lineBreaks = NSCharacterSet.newlineCharacterSet;
     if (!interactive || !runner || !GDTSetupRemoteNameIsSafe(remote) ||
-        !GDTGoogleOAuthClientFromJSONData(probe ?: NSData.data, nil)) {
+        !GDTGoogleOAuthClientFromJSONData(probe ?: NSData.data, nil) ||
+        [clientID rangeOfCharacterFromSet:lineBreaks].location != NSNotFound ||
+        [clientSecret rangeOfCharacterFromSet:lineBreaks].location != NSNotFound) {
         return GDTConnectResult(127, @"invalidClient");
     }
-    NSString *clientIDArgument = [@"client_id=" stringByAppendingString:clientID];
-    NSString *clientSecretArgument = [@"client_secret=" stringByAppendingString:clientSecret];
-    // Read-only scope: the backup never needs to change anything in Drive.
-    NSString *scopeArgument = @"scope=drive.readonly";
 
-    NSDictionary<NSString *, id> *listed = runner(@"rclone", @[@"listremotes"]);
-    NSArray<NSString *> *remotes = [listed[@"output"] isKindOfClass:NSString.class]
-        ? [listed[@"output"] componentsSeparatedByCharactersInSet:NSCharacterSet.newlineCharacterSet]
-        : @[];
-    if ([listed[@"status"] integerValue] != 0) {
-        return GDTConnectResult(1, @"verifyFailed");
+    // The real configuration is rewritten directly, so it must be readable
+    // text; a password-encrypted one is refused before the sign-in starts.
+    NSString *configPath = GDTRcloneConfigPathFromResult(runner(@"rclone", @[@"config", @"file"]));
+    if (!configPath.length) {
+        return GDTConnectResult(1, @"updateFailed");
     }
-    if (![remotes containsObject:[remote stringByAppendingString:@":"]]) {
-        NSDictionary<NSString *, id> *created = interactive(@"rclone", @[
-            @"config", @"create", remote, @"drive",
-            clientIDArgument, clientSecretArgument, scopeArgument]);
-        return [created[@"status"] integerValue] == 0
-            ? GDTConnectResult(0, @"connected")
-            : GDTConnectResult(1, @"signInFailed");
+    configPath = configPath.stringByResolvingSymlinksInPath;
+    if (GDTRcloneConfigIsEncrypted(configPath)) {
+        return GDTConnectResult(1, @"configEncrypted");
     }
 
-    // Sign in on a temporary remote first: the existing one keeps working
-    // until the new client has proven it can read Drive.
-    NSString *temporary = [[remote substringToIndex:MIN(remote.length, (NSUInteger)50)]
-        stringByAppendingString:@"-tiger-new"];
-    runner(@"rclone", @[@"config", @"delete", temporary]);
-    NSDictionary<NSString *, id> *signedIn = interactive(@"rclone", @[
-        @"config", @"create", temporary, @"drive",
-        clientIDArgument, clientSecretArgument, scopeArgument]);
-    if ([signedIn[@"status"] integerValue] != 0) {
-        runner(@"rclone", @[@"config", @"delete", temporary]);
+    // Sign in on a private copy: the existing remote keeps working until the
+    // new client has proven it can read Drive.
+    NSString *template = [NSTemporaryDirectory() stringByAppendingPathComponent:@"gdrive-signin.XXXXXX"];
+    char *buffer = strdup(template.fileSystemRepresentation);
+    char *created = buffer ? mkdtemp(buffer) : NULL;
+    NSString *signInDirectory = created
+        ? [NSFileManager.defaultManager stringWithFileSystemRepresentation:created length:strlen(created)] : nil;
+    free(buffer);
+    if (!signInDirectory.length) {
         return GDTConnectResult(1, @"signInFailed");
     }
-    NSString *temporaryRoot = [temporary stringByAppendingString:@":"];
-    NSDictionary<NSString *, id> *readable = runner(@"rclone", @[@"about", temporaryRoot, @"--json"]);
-    NSDictionary<NSString *, id> *dumped = runner(@"rclone", @[@"config", @"dump"]);
-    NSData *dumpData = [dumped[@"output"] isKindOfClass:NSString.class]
-        ? [dumped[@"output"] dataUsingEncoding:NSUTF8StringEncoding] : nil;
-    id dump = dumpData ? [NSJSONSerialization JSONObjectWithData:dumpData options:0 error:nil] : nil;
-    NSDictionary *temporaryConfig = [dump isKindOfClass:NSDictionary.class] ? dump[temporary] : nil;
-    NSString *token = [temporaryConfig isKindOfClass:NSDictionary.class] ? temporaryConfig[@"token"] : nil;
-    if ([readable[@"status"] integerValue] != 0 || [dumped[@"status"] integerValue] != 0 ||
-        ![token isKindOfClass:NSString.class] || !token.length) {
-        runner(@"rclone", @[@"config", @"delete", temporary]);
-        return GDTConnectResult(1, @"verifyFailed");
+    NSDictionary<NSString *, id> *(^finish)(NSInteger, NSString *) = ^(NSInteger status, NSString *reason) {
+        [NSFileManager.defaultManager removeItemAtPath:signInDirectory error:nil];
+        return GDTConnectResult(status, reason);
+    };
+    NSString *signInConfig = [signInDirectory stringByAppendingPathComponent:@"rclone.conf"];
+    if (!GDTWriteSignInConfig(signInConfig, clientID, clientSecret)) {
+        return finish(1, @"signInFailed");
+    }
+    // config_refresh_token defaults to true, so "config update" runs Google's
+    // sign-in again and stores the token in the private file. The scope is
+    // the only key=value argument; it is not secret.
+    NSDictionary<NSString *, id> *signedIn = interactive(@"rclone", @[
+        @"--config", signInConfig, @"config", @"update", @"signin", @"scope=drive.readonly"]);
+    if ([signedIn[@"status"] integerValue] != 0) {
+        return finish(1, @"signInFailed");
+    }
+    NSDictionary<NSString *, id> *readable = runner(@"rclone", @[
+        @"--config", signInConfig, @"about", @"signin:", @"--json"]);
+    NSString *signInText = [NSString stringWithContentsOfFile:signInConfig
+                                                     encoding:NSUTF8StringEncoding error:nil] ?: @"";
+    NSArray<NSString *> *section = GDTRcloneConfigSectionLines(signInText, @"signin");
+    BOOL hasToken = NO;
+    for (NSString *line in section) {
+        if ([GDTRcloneConfigLineKey(line) isEqualToString:@"token"] &&
+            [line rangeOfString:@"refresh_token"].location != NSNotFound) {
+            hasToken = YES;
+        }
+    }
+    if ([readable[@"status"] integerValue] != 0 || !hasToken) {
+        return finish(1, @"verifyFailed");
     }
 
+    // A running backup could write its old token back next to the new client.
     int lock = GDTTakeBackupLock(self.backupLockPath);
     if (lock == -1) {
-        runner(@"rclone", @[@"config", @"delete", temporary]);
-        return GDTConnectResult(75, @"backupRunning");
+        return finish(75, @"backupRunning");
     }
-    NSDictionary<NSString *, id> *updated = runner(@"rclone", @[
-        @"config", @"update", remote, clientIDArgument, clientSecretArgument, scopeArgument,
-        [@"token=" stringByAppendingString:token], @"config_refresh_token=false",
-        @"--non-interactive"]);
+    NSString *reason = @"connected";
+    NSFileManager *fileManager = NSFileManager.defaultManager;
+    NSString *configDirectory = configPath.stringByDeletingLastPathComponent;
+    if (![fileManager fileExistsAtPath:configDirectory] &&
+        ![fileManager createDirectoryAtPath:configDirectory withIntermediateDirectories:YES
+                                 attributes:@{NSFilePosixPermissions: @0700} error:nil]) {
+        reason = @"updateFailed";
+    } else if (GDTRcloneConfigIsEncrypted(configPath)) {
+        reason = @"configEncrypted";
+    } else {
+        NSString *current = @"";
+        if ([fileManager fileExistsAtPath:configPath]) {
+            current = [NSString stringWithContentsOfFile:configPath encoding:NSUTF8StringEncoding error:nil];
+        }
+        NSString *updated = current
+            ? GDTRcloneConfigReplacingSection(current, remote, section) : nil;
+        if (!updated || !GDTWriteFileAtomicallyPrivate(
+                [updated dataUsingEncoding:NSUTF8StringEncoding], configPath)) {
+            reason = @"updateFailed";
+        }
+    }
     GDTReleaseBackupLock(lock);
-    runner(@"rclone", @[@"config", @"delete", temporary]);
-    return [updated[@"status"] integerValue] == 0
-        ? GDTConnectResult(0, @"connected")
-        : GDTConnectResult(1, @"updateFailed");
+    return finish([reason isEqualToString:@"connected"] ? 0 : 1, reason);
 }
 
 - (instancetype)init {
