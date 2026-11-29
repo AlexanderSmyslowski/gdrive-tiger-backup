@@ -851,6 +851,28 @@ test_early_configuration_error_publishes_failure() {
   fi
 }
 
+test_early_configuration_error_preserves_active_run() {
+  local name="an invalid invocation does not overwrite an active run's state"
+  local status history
+  prepare_test_environment
+  history="$TEST_HOME/run-history.tsv"
+  printf 'protocol=1\nstatus=running\npid=1\nstarted_at=1783790000\n' >"$SUMMARY_STATE_FILE"
+  cp "$SUMMARY_STATE_FILE" "$TEST_HOME/active-summary"
+  printf 'v1\t1783790000\tsuccess\tnas\t/Volumes/Archive\tmanual\t1783789900\n' >"$history"
+  cp "$history" "$TEST_HOME/active-history"
+
+  FAKE_FLOCK_STATUS=1 run_backup GDRIVE_BACKUP_RUN_TARGET=invalid GDRIVE_BACKUP_HISTORY_FILE="$history"
+  status=$?
+
+  if [[ "$status" == "64" ]] && grep -qx 'status=failure' "$RUN_STATE_FILE" &&
+      cmp -s "$SUMMARY_STATE_FILE" "$TEST_HOME/active-summary" &&
+      cmp -s "$history" "$TEST_HOME/active-history"; then
+    pass "$name"
+  else
+    fail "$name (exit=$status)"
+  fi
+}
+
 test_existing_backup_is_skipped_not_successful() {
   local name="concurrent backup is skipped instead of reported successful"
   local status state
@@ -3238,6 +3260,7 @@ test_manual_progress_requests_foreground_activation
 test_automatic_backup_does_not_open_progress_ui
 test_visible_manual_confirmation_requests_foreground
 test_early_configuration_error_publishes_failure
+test_early_configuration_error_preserves_active_run
 test_existing_backup_is_skipped_not_successful
 test_perl_lock_replaces_missing_flock
 test_run_history_lists_each_finished_run
