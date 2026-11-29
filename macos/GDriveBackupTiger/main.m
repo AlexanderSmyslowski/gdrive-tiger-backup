@@ -1710,6 +1710,48 @@ static const CGFloat GDTHistoryRunHeight = 17.0;
 
 @end
 
+/// Target of the Modern / Tiger (2005) menu items in the main menu and the
+/// status menu. Checkmarks are set each time a menu opens, so they follow a
+/// change made in Settings, another menu or another app process.
+@interface GDTAppearanceMenuController : NSObject <NSMenuItemValidation>
+- (NSArray<NSMenuItem *> *)appearanceItemsForLanguage:(NSString *)language;
+- (void)selectAppearance:(NSMenuItem *)sender;
+@end
+
+@implementation GDTAppearanceMenuController
+
+- (NSArray<NSMenuItem *> *)appearanceItemsForLanguage:(NSString *)language {
+    NSMutableArray<NSMenuItem *> *items = [NSMutableArray array];
+    for (NSArray *choice in @[@[@"appearanceModern", @(GDTAppearanceStyleModern)],
+                              @[@"appearanceTiger", @(GDTAppearanceStyleTiger)]]) {
+        NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:T(language ?: @"en", choice[0])
+                                                      action:@selector(selectAppearance:)
+                                               keyEquivalent:@""];
+        item.target = self;
+        item.tag = [choice[1] integerValue];
+        item.state = item.tag == GDTCurrentAppearance()
+            ? NSControlStateValueOn : NSControlStateValueOff;
+        [items addObject:item];
+    }
+    return items;
+}
+
+- (void)selectAppearance:(NSMenuItem *)sender {
+    GDTAppearanceStyle style = sender.tag == GDTAppearanceStyleTiger
+        ? GDTAppearanceStyleTiger : GDTAppearanceStyleModern;
+    if (style != GDTCurrentAppearance()) GDTSetAppearance(style);
+}
+
+- (BOOL)validateMenuItem:(NSMenuItem *)menuItem {
+    if (menuItem.action == @selector(selectAppearance:)) {
+        menuItem.state = menuItem.tag == GDTCurrentAppearance()
+            ? NSControlStateValueOn : NSControlStateValueOff;
+    }
+    return YES;
+}
+
+@end
+
 @interface AppDelegate : NSObject <NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate, NSTextFieldDelegate, UNUserNotificationCenterDelegate>
 @property(nonatomic, strong) NSWindow *window;
 @property(nonatomic, copy) NSString *sentinelPath;
@@ -1755,7 +1797,9 @@ static const CGFloat GDTHistoryRunHeight = 17.0;
 @property(nonatomic, strong) GDTSetupHealthChecker *setupHealthChecker;
 @property(nonatomic, strong) GDTProfileStore *profileStore;
 @property(nonatomic, strong) NSPopUpButton *profilePopup;
-@property(nonatomic, strong) NSPopUpButton *appearancePopup;
+@property(nonatomic, strong) GDTAppearanceMenuController *appearanceMenuController;
+@property(nonatomic, strong) NSPopUpButton *settingsLanguagePopup;
+@property(nonatomic, strong) NSPopUpButton *settingsAppearancePopup;
 @property(nonatomic) BOOL observingAppearance;
 @property(nonatomic) GDTAppearanceStyle appliedAppearance;
 @property(nonatomic, strong) NSButton *profileCreateButton;
@@ -4965,6 +5009,14 @@ didReceiveNotificationResponse:(UNNotificationResponse *)response
     update.enabled = !self.updateChecking && !self.updateInstallState.length;
     [menu addItem:update];
     [menu addItem:[self automaticUpdateMenuItem]];
+    NSMenuItem *appearanceItem = [[NSMenuItem alloc] initWithTitle:T(language, @"appearanceSetting")
+                                                            action:nil keyEquivalent:@""];
+    NSMenu *appearanceMenu = [[NSMenu alloc] initWithTitle:appearanceItem.title];
+    for (NSMenuItem *item in [self.appearanceMenu appearanceItemsForLanguage:language]) {
+        [appearanceMenu addItem:item];
+    }
+    appearanceItem.submenu = appearanceMenu;
+    [menu addItem:appearanceItem];
     [menu addItem:[NSMenuItem separatorItem]];
     [menu addItemWithTitle:T(language, @"quitMenu") action:@selector(terminate:) keyEquivalent:@"q"];
     return menu;
@@ -6605,7 +6657,22 @@ didReceiveNotificationResponse:(UNNotificationResponse *)response
     [appMenu addItemWithTitle:T(self.language, @"quitMenu") action:@selector(terminate:) keyEquivalent:@"q"];
     appMenuItem.submenu = appMenu;
 
+    NSMenuItem *viewMenuItem = [[NSMenuItem alloc] initWithTitle:@"" action:nil keyEquivalent:@""];
+    NSMenu *viewMenu = [[NSMenu alloc] initWithTitle:T(self.language ?: @"en", @"viewMenu")];
+    for (NSMenuItem *item in [self.appearanceMenu appearanceItemsForLanguage:self.language]) {
+        [viewMenu addItem:item];
+    }
+    viewMenuItem.submenu = viewMenu;
+    [mainMenu addItem:viewMenuItem];
+
     NSApp.mainMenu = mainMenu;
+}
+
+- (GDTAppearanceMenuController *)appearanceMenu {
+    if (!self.appearanceMenuController) {
+        self.appearanceMenuController = [[GDTAppearanceMenuController alloc] init];
+    }
+    return self.appearanceMenuController;
 }
 
 - (void)showAbout:(id)sender {
@@ -6617,28 +6684,62 @@ didReceiveNotificationResponse:(UNNotificationResponse *)response
     [alert runModal];
 }
 
-- (void)showSettings:(id)sender {
+/// The Settings dialog (⌘,): language and appearance.
+- (NSAlert *)settingsAlert {
+    NSString *language = self.language ?: @"en";
     NSAlert *alert = [[NSAlert alloc] init];
-    alert.messageText = T(self.language, @"settingsTitle");
-    alert.informativeText = T(self.language, @"languageSetting");
+    alert.messageText = T(language, @"settingsTitle");
 
-    NSPopUpButton *languagePopup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(0, 0, 240, 28)];
+    NSView *accessory = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 300, 110)];
+    NSTextField *languageLabel = [self label:T(language, @"languageSetting")
+                                       frame:NSMakeRect(0, 90, 300, 18)];
+    self.settingsLanguagePopup = GDTMakePopUpButton(NSMakeRect(-3, 62, 246, 26));
     for (NSString *code in SupportedLanguageCodes()) {
-        [languagePopup addItemWithTitle:LanguageDisplayName(code)];
-        languagePopup.lastItem.representedObject = code;
-        if ([code isEqualToString:self.language]) {
-            [languagePopup selectItem:languagePopup.lastItem];
+        [self.settingsLanguagePopup addItemWithTitle:LanguageDisplayName(code)];
+        self.settingsLanguagePopup.lastItem.representedObject = code;
+        if ([code isEqualToString:language]) {
+            [self.settingsLanguagePopup selectItem:self.settingsLanguagePopup.lastItem];
         }
     }
-    alert.accessoryView = languagePopup;
-    [alert addButtonWithTitle:T(self.language, @"done")];
-    [alert addButtonWithTitle:T(self.language, @"cancel")];
+    self.settingsLanguagePopup.accessibilityLabel = languageLabel.stringValue;
+    NSTextField *appearanceLabel = [self label:T(language, @"appearanceSetting")
+                                         frame:NSMakeRect(0, 36, 300, 18)];
+    self.settingsAppearancePopup = GDTMakePopUpButton(NSMakeRect(-3, 8, 246, 26));
+    for (NSArray *choice in @[@[@"appearanceModern", @(GDTAppearanceStyleModern)],
+                              @[@"appearanceTiger", @(GDTAppearanceStyleTiger)]]) {
+        [self.settingsAppearancePopup addItemWithTitle:T(language, choice[0])];
+        self.settingsAppearancePopup.lastItem.representedObject = choice[1];
+        if ([choice[1] integerValue] == GDTCurrentAppearance()) {
+            [self.settingsAppearancePopup selectItem:self.settingsAppearancePopup.lastItem];
+        }
+    }
+    self.settingsAppearancePopup.accessibilityLabel = appearanceLabel.stringValue;
+    for (NSView *view in @[languageLabel, self.settingsLanguagePopup,
+                           appearanceLabel, self.settingsAppearancePopup]) {
+        [accessory addSubview:view];
+    }
+    alert.accessoryView = accessory;
+    [alert addButtonWithTitle:T(language, @"done")];
+    [alert addButtonWithTitle:T(language, @"cancel")];
+    return alert;
+}
 
+- (void)showSettings:(id)sender {
+    (void)sender;
+    NSAlert *alert = [self settingsAlert];
+    [alert layout];
+    GDTApplyAppearanceToWindow(alert.window);
     if ([alert runModal] != NSAlertFirstButtonReturn) {
         return;
     }
 
-    NSString *selectedLanguage = languagePopup.selectedItem.representedObject ?: @"en";
+    // The appearance applies at once to every open window; the language
+    // needs the config file.
+    NSNumber *style = self.settingsAppearancePopup.selectedItem.representedObject;
+    if ([style isKindOfClass:NSNumber.class] && style.integerValue != GDTCurrentAppearance()) {
+        GDTSetAppearance((GDTAppearanceStyle)style.integerValue);
+    }
+    NSString *selectedLanguage = self.settingsLanguagePopup.selectedItem.representedObject ?: @"en";
     NSError *error = nil;
     if (!GDTWriteConfigUpdates(@{@"GDRIVE_BACKUP_LANG": selectedLanguage}, &error)) {
         self.statusField.stringValue = error.localizedDescription ?: @"Save failed.";
@@ -6687,39 +6788,6 @@ didReceiveNotificationResponse:(UNNotificationResponse *)response
 
 #pragma mark - Appearance
 
-- (void)installAppearanceControlInContentView:(NSView *)contentView {
-    NSString *language = self.language ?: @"en";
-    NSTextField *label = [self label:T(language, @"appearanceSetting")
-                               frame:NSMakeRect(362, 22, 106, 20)];
-    label.alignment = NSTextAlignmentRight;
-    label.accessibilityElement = NO;
-    [contentView addSubview:label];
-
-    self.appearancePopup = GDTMakePopUpButton(NSMakeRect(474, 18, 152, 28));
-    NSArray<NSArray *> *items = @[
-        @[T(language, @"appearanceModern"), @(GDTAppearanceStyleModern)],
-        @[T(language, @"appearanceTiger"), @(GDTAppearanceStyleTiger)]
-    ];
-    for (NSArray *item in items) {
-        [self.appearancePopup addItemWithTitle:item[0]];
-        self.appearancePopup.lastItem.representedObject = item[1];
-        if ([item[1] integerValue] == GDTCurrentAppearance()) {
-            [self.appearancePopup selectItem:self.appearancePopup.lastItem];
-        }
-    }
-    self.appearancePopup.target = self;
-    self.appearancePopup.action = @selector(appearanceSelectionChanged:);
-    self.appearancePopup.accessibilityLabel = T(language, @"appearanceSetting");
-    [contentView addSubview:self.appearancePopup];
-}
-
-- (void)appearanceSelectionChanged:(id)sender {
-    (void)sender;
-    NSNumber *style = self.appearancePopup.selectedItem.representedObject;
-    if (![style isKindOfClass:NSNumber.class] || style.integerValue == GDTCurrentAppearance()) return;
-    GDTSetAppearance((GDTAppearanceStyle)style.integerValue);
-}
-
 - (void)startObservingAppearance {
     if (self.observingAppearance) return;
     self.observingAppearance = YES;
@@ -6728,8 +6796,8 @@ didReceiveNotificationResponse:(UNNotificationResponse *)response
                                            selector:@selector(appearanceDidChange:)
                                                name:GDTAppearanceDidChangeNotification
                                              object:nil];
-    // The setup window can run in its own process; key-value observing of
-    // the defaults also reports a change made there.
+    // Another app process (for example the standalone setup) can change the
+    // look; key-value observing of the defaults also reports that.
     [NSUserDefaults.standardUserDefaults addObserver:self
                                           forKeyPath:GDTAppearanceDefaultsKey
                                              options:0
@@ -6765,9 +6833,9 @@ didReceiveNotificationResponse:(UNNotificationResponse *)response
     for (NSWindow *window in NSApp.windows) {
         GDTApplyAppearanceToWindow(window);
     }
-    for (NSMenuItem *item in self.appearancePopup.itemArray) {
+    for (NSMenuItem *item in self.settingsAppearancePopup.itemArray) {
         if ([item.representedObject integerValue] == self.appliedAppearance) {
-            [self.appearancePopup selectItem:item];
+            [self.settingsAppearancePopup selectItem:item];
         }
     }
 }
@@ -7088,7 +7156,6 @@ didReceiveNotificationResponse:(UNNotificationResponse *)response
     NSTextField *subtitle = [self label:T(self.language, @"setupTitle") frame:NSMakeRect(26, 39, 330, 18)];
     subtitle.textColor = NSColor.secondaryLabelColor;
     [content addSubview:subtitle];
-    [self installAppearanceControlInContentView:content];
 
     [content addSubview:[self label:T(self.language, @"targetType") frame:NSMakeRect(34, 276, 124, 22)]];
     self.targetPopup = GDTMakePopUpButton(NSMakeRect(164, 272, 170, 28));
