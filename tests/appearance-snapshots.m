@@ -131,6 +131,16 @@ static void RenderSetup(NSString *name, NSString *dark) {
     [window close];
 }
 
+static void RenderSettings(NSString *name, NSString *dark) {
+    SnapshotSetupDelegate *delegate = [[SnapshotSetupDelegate alloc] init];
+    delegate.language = @"de";
+    NSAlert *alert = [delegate settingsAlert];
+    [alert layout];
+    GDTApplyAppearanceToWindow(alert.window);
+    if (dark) alert.window.appearance = [NSAppearance appearanceNamed:dark];
+    Snapshot(alert.window.contentView, name);
+}
+
 static void RenderProgress(NSString *name, NSString *dark, NSString *terminal) {
     TigerBackupView *view = [[TigerBackupView alloc] initWithFrame:NSMakeRect(0, 0, 392, 198)];
     view.language = @"de";
@@ -183,6 +193,7 @@ static void RenderAll(GDTAppearanceStyle style, NSString *suffix, NSString *dark
     GDTOverrideAppearanceForProcess(style);
     RenderOverview([NSString stringWithFormat:@"overview-%@.png", suffix], dark, NO);
     RenderSetup([NSString stringWithFormat:@"setup-%@.png", suffix], dark);
+    RenderSettings([NSString stringWithFormat:@"settings-%@.png", suffix], dark);
     if (!extras) return;
     RenderOverview([NSString stringWithFormat:@"overview-%@-running.png", suffix], dark, YES);
     RenderProgress([NSString stringWithFormat:@"progress-%@.png", suffix], dark, @"");

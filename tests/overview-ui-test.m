@@ -1035,6 +1035,66 @@ int main(void) {
                [appliedView.targetText containsString:@"/Volumes/Archive"] &&
                [appliedView.storageText containsString:@"812 GB"],
                @"window and menu bar share one snapshot without divergent status logic");
+
+        // Appearance: Settings, the View menu and the status menu offer the
+        // same two looks; a menu item switches the setting and restyles.
+        GDTOverrideAppearanceForProcess(GDTAppearanceStyleModern);
+        AppDelegate *looks = [[AppDelegate alloc] init];
+        looks.language = @"de";
+        [looks startObservingAppearance];
+        NSArray<NSMenuItem *> *(^AppearanceItems)(NSMenu *) = ^NSArray<NSMenuItem *> *(NSMenu *root) {
+            NSMutableArray<NSMenuItem *> *found = [NSMutableArray array];
+            for (NSMenuItem *item in root.itemArray) {
+                for (NSMenuItem *child in item.submenu.itemArray) {
+                    if (child.action == @selector(selectAppearance:)) [found addObject:child];
+                }
+            }
+            return found;
+        };
+        [looks buildMainMenu];
+        NSArray<NSMenuItem *> *viewItems = AppearanceItems(NSApp.mainMenu);
+        NSMenuItem *viewMenuItem = NSApp.mainMenu.itemArray.lastObject;
+        NSArray<NSMenuItem *> *statusItems = AppearanceItems([looks statusMenuForSnapshot:menuSnapshot]);
+        BOOL (^ChecksCurrent)(NSArray<NSMenuItem *> *) = ^BOOL(NSArray<NSMenuItem *> *items) {
+            if (items.count != 2) return NO;
+            for (NSMenuItem *item in items) {
+                [(id<NSMenuItemValidation>)item.target validateMenuItem:item];
+            }
+            NSMenuItem *modern = items[0], *tiger = items[1];
+            return [modern.title isEqualToString:T(@"de", @"appearanceModern")] &&
+                [tiger.title isEqualToString:@"Tiger (2005)"] &&
+                (modern.state == NSControlStateValueOn) == (GDTCurrentAppearance() == GDTAppearanceStyleModern) &&
+                (tiger.state == NSControlStateValueOn) == (GDTCurrentAppearance() == GDTAppearanceStyleTiger);
+        };
+        Assert([viewMenuItem.submenu.title isEqualToString:T(@"de", @"viewMenu")] &&
+               ChecksCurrent(viewItems) && ChecksCurrent(statusItems),
+               @"the View menu and the status menu offer Modern and Tiger with the current look checked");
+
+        NSWindow *styled = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 200, 100)
+                                                       styleMask:NSWindowStyleMaskTitled
+                                                         backing:NSBackingStoreBuffered defer:NO];
+        styled.releasedWhenClosed = NO;
+        NSMenuItem *tigerItem = statusItems.count == 2 ? statusItems[1] : nil;
+        [NSApp sendAction:tigerItem.action to:tigerItem.target from:tigerItem];
+        Assert(GDTCurrentAppearance() == GDTAppearanceStyleTiger &&
+               [styled.appearance.name isEqualToString:NSAppearanceNameAqua] &&
+               ChecksCurrent(viewItems) && ChecksCurrent(statusItems),
+               @"choosing Tiger in a menu switches the look, restyles open windows and moves both checkmarks");
+
+        NSAlert *settings = [looks settingsAlert];
+        NSPopUpButton *appearancePopup = looks.settingsAppearancePopup;
+        Assert(settings.accessoryView != nil && looks.settingsLanguagePopup.numberOfItems > 1 &&
+               appearancePopup.numberOfItems == 2 &&
+               [appearancePopup.selectedItem.title isEqualToString:@"Tiger (2005)"] &&
+               [appearancePopup.accessibilityLabel isEqualToString:T(@"de", @"appearanceSetting")],
+               @"Settings offers the appearance next to the language, showing the current look");
+
+        NSMenuItem *modernItem = viewItems.count == 2 ? viewItems[0] : nil;
+        [NSApp sendAction:modernItem.action to:modernItem.target from:modernItem];
+        Assert(GDTCurrentAppearance() == GDTAppearanceStyleModern && styled.appearance == nil &&
+               ChecksCurrent(statusItems),
+               @"choosing Modern in the View menu switches back everywhere");
+        [styled close];
     }
 
     if (failures > 0) {
