@@ -18,9 +18,6 @@ local_time_epoch() {
     LC_ALL=C date -d "$1" '+%s'
   fi
 }
-file_mtime() {
-  if (( IS_MACOS )); then /usr/bin/stat -f '%m' "$1"; else stat -c '%Y' "$1"; fi
-}
 BACKUP_SCRIPT="$ROOT/bin/backup-google-drive.sh"
 failures=0
 
@@ -119,7 +116,11 @@ SH
   cat >"$FAKE_BIN/date" <<'SH'
 #!/bin/bash
 if [[ "${1:-}" == '+%s' ]]; then
-  printf '%s\n' "${FAKE_NOW:?}"
+  if [[ -n "${FAKE_NOW_FILE:-}" && -s "$FAKE_NOW_FILE" ]]; then
+    cat "$FAKE_NOW_FILE"
+  else
+    printf '%s\n' "${FAKE_NOW:?}"
+  fi
 else
   /bin/date "$@"
 fi
@@ -208,8 +209,8 @@ test_quarantine_is_purged_after_grace_period() {
   foreign="not-a-version-state"
   mkdir -p "$QUARANTINE/$old/My Drive" "$QUARANTINE/$young" "$QUARANTINE/$foreign"
   printf 'payload' >"$QUARANTINE/$old/My Drive/file.txt"
-  age_path_days "$QUARANTINE/$old" 10
-  age_path_days "$QUARANTINE/$young" 2
+  printf '%s\n' "$((FAKE_NOW - 10 * 86400))" >"$QUARANTINE/$old/.gdrive-quarantined-at"
+  printf '%s\n' "$((FAKE_NOW - 2 * 86400))" >"$QUARANTINE/$young/.gdrive-quarantined-at"
   age_path_days "$QUARANTINE/$foreign" 400
 
   run_backup
@@ -229,7 +230,7 @@ test_quarantine_purge_can_be_disabled() {
   prepare_test_environment
   old="$(version_name '2025-06-01T12-00-00+0000' 3)"
   mkdir -p "$QUARANTINE/$old"
-  age_path_days "$QUARANTINE/$old" 400
+  printf '%s\n' "$((FAKE_NOW - 400 * 86400))" >"$QUARANTINE/$old/.gdrive-quarantined-at"
 
   run_backup GDRIVE_BACKUP_RETENTION_PURGE_DAYS=0
   status=$?
@@ -251,15 +252,65 @@ test_expired_state_is_quarantined_not_trashed() {
 
   run_backup
   status=$?
-  stamped="$(file_mtime "$QUARANTINE/$expired" 2>/dev/null || printf '0')"
+  stamped="$(cat "$QUARANTINE/$expired/.gdrive-quarantined-at" 2>/dev/null || printf '0')"
 
   # The grace period starts when the state is quarantined, not when it was created.
   if [[ "$status" == "0" && ! -e "$VERSIONS_ROOT/$expired" && -d "$QUARANTINE/$expired" &&
         -z "$(ls -A "$FAKE_TRASH_DIR")" && ! -e "$TEST_HOME/.Trash" ]] &&
-     (( FAKE_NOW - stamped < 3600 )); then
+     [[ "$stamped" == "$FAKE_NOW" ]]; then
     pass "$name"
   else
     fail "$name (status=$status stamped=$stamped)"
+  fi
+}
+
+test_unstamped_move_is_safe_for_older_readers() {
+  local name="a failed quarantine stamp leaves a fresh mtime for older readers"
+  local name_before_move moved status stamped
+  prepare_test_environment
+  name_before_move="$(version_name '2025-06-01T12-00-00+0000' 6)"
+  mkdir -p "$VERSIONS_ROOT/$name_before_move"
+  age_path_days "$VERSIONS_ROOT/$name_before_move" 400
+  cat >"$FAKE_BIN/mktemp" <<'SH'
+#!/bin/bash
+case "${*: -1}" in
+  */.gdrive-quarantined-at.*) exit 1 ;;
+esac
+exec /usr/bin/mktemp "$@"
+SH
+  chmod +x "$FAKE_BIN/mktemp"
+
+  run_backup
+  status=$?
+  moved="$QUARANTINE/$name_before_move"
+  if (( IS_MACOS )); then
+    stamped="$(/usr/bin/stat -f '%m' "$moved" 2>/dev/null)"
+  else
+    stamped="$(stat -c '%Y' "$moved" 2>/dev/null)"
+  fi
+  if [[ "$status" == "0" && -d "$moved" && ! -e "$moved/.gdrive-quarantined-at" &&
+        "$stamped" =~ ^[0-9]+$ ]] && (( stamped >= FAKE_NOW )); then
+    pass "$name"
+  else
+    fail "$name (status=$status, mtime=$stamped)"
+  fi
+}
+
+test_unstamped_quarantine_keeps_its_full_grace_period() {
+  local name="an interrupted quarantine move gets a fresh grace period"
+  local path status
+  prepare_test_environment
+  path="$QUARANTINE/$(version_name '2025-06-01T12-00-00+0000' 5)"
+  mkdir -p "$path"
+  age_path_days "$path" 400
+
+  run_backup
+  status=$?
+  if [[ "$status" == "0" && -d "$path" &&
+        "$(cat "$path/.gdrive-quarantined-at" 2>/dev/null)" == "$FAKE_NOW" ]]; then
+    pass "$name"
+  else
+    fail "$name (status=$status)"
   fi
 }
 
@@ -434,6 +485,74 @@ test_daily_window_catches_up() {
   fi
 }
 
+test_daily_window_rechecks_success_after_lock() {
+  local name="a manual completion before lock acquisition skips the scheduled copy"
+  local finished status
+  prepare_test_environment
+  FAKE_NOW="$(local_time_epoch '2026-11-10 21:00:00')"
+  finished=$((FAKE_NOW + 1))
+  # Publish the other run's result at the point it releases the lock.
+  cat >"$FAKE_BIN/flock" <<'SH'
+#!/bin/bash
+cp "$TEST_COMPLETED" "$TEST_SUMMARY" || exit 1
+printf '%s\n' "$TEST_FINISHED" >"$FAKE_NOW_FILE"
+SH
+  cat >"$TEST_HOME/completed.status" <<EOF
+protocol=1
+status=success
+started_at=$((FAKE_NOW - 600))
+finished_at=$finished
+last_success_at=$finished
+last_success_target=nas
+last_success_at_nas=$finished
+exit_code=0
+trigger=manual
+target=nas
+destination=$DEST_ROOT
+EOF
+
+  run_backup GDRIVE_BACKUP_TRIGGER=schedule GDRIVE_BACKUP_SCHEDULE=daily \
+    BACKUP_ASSUME_YES=1 TEST_COMPLETED="$TEST_HOME/completed.status" \
+    TEST_SUMMARY="$SUMMARY" TEST_FINISHED="$finished" FAKE_NOW_FILE="$TEST_HOME/clock"
+  status=$?
+
+  if [[ "$status" == "0" && "$(copy_calls)" == "0" ]] &&
+      cmp -s "$SUMMARY" "$TEST_HOME/completed.status"; then
+    pass "$name"
+  else
+    fail "$name (status=$status copies=$(copy_calls))"
+  fi
+}
+
+test_completed_window_does_not_need_copy_tools() {
+  local name="a completed daily window is skipped without copy tools"
+  local status
+  prepare_test_environment
+  FAKE_NOW="$(local_time_epoch '2026-11-10 21:00:00')"
+  cat >"$SUMMARY" <<EOF
+protocol=1
+status=success
+last_success_at_nas=$((FAKE_NOW - 1800))
+EOF
+  cp "$SUMMARY" "$TEST_HOME/completed.status"
+  mv "$FAKE_BIN/rclone" "$TEST_HOME/unavailable-rclone"
+  # A private PATH prevents a system rclone from satisfying the prerequisite.
+  ln -s /bin/mkdir "$FAKE_BIN/mkdir"
+  ln -s /bin/sleep "$FAKE_BIN/sleep"
+  ln -s /usr/bin/tr "$FAKE_BIN/tr"
+
+  run_backup GDRIVE_BACKUP_TRIGGER=schedule GDRIVE_BACKUP_SCHEDULE=daily \
+    GDRIVE_BACKUP_PATH="$FAKE_BIN"
+  status=$?
+
+  if [[ "$status" == "0" && "$(copy_calls)" == "0" && ! -s "$BACKUP_LOG" ]] &&
+      cmp -s "$SUMMARY" "$TEST_HOME/completed.status"; then
+    pass "$name"
+  else
+    fail "$name (status=$status)"
+  fi
+}
+
 test_other_destination_does_not_complete_window() {
   local name="a success on the attached disk does not complete the NAS window"
   local status
@@ -513,7 +632,22 @@ test_low_free_space_stops_before_copying() {
   fi
 }
 
+# Keep individual failure cases quick to reproduce locally.
+if (( $# > 0 )); then
+  for selected_test in "$@"; do
+    if [[ "$selected_test" != test_* ]] || ! declare -F "$selected_test" >/dev/null; then
+      printf 'Unknown test: %s\n' "$selected_test" >&2
+      exit 64
+    fi
+    "$selected_test"
+  done
+  (( failures == 0 ))
+  exit $?
+fi
+
 test_quarantine_is_purged_after_grace_period
+test_unstamped_quarantine_keeps_its_full_grace_period
+test_unstamped_move_is_safe_for_older_readers
 test_quarantine_purge_can_be_disabled
 test_expired_state_is_quarantined_not_trashed
 test_scratch_files_are_removed
@@ -523,6 +657,8 @@ test_signal_is_logged
 test_stalled_run_is_terminated
 test_blocked_manifest_read_is_bounded
 test_daily_window_catches_up
+test_daily_window_rechecks_success_after_lock
+test_completed_window_does_not_need_copy_tools
 test_other_destination_does_not_complete_window
 test_daily_window_attempts_are_bounded
 test_low_free_space_stops_before_copying
