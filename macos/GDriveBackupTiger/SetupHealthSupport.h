@@ -46,11 +46,16 @@ FOUNDATION_EXPORT NSString * _Nullable GDTNewestGoogleOAuthClientFile(NSString *
 /// Connects the read-only Google Drive remote named in the config with the
 /// user's own OAuth Desktop client instead of rclone's shared one, which
 /// Google is retiring. rclone opens Google's sign-in page in the browser.
-/// An existing remote is replaced only after a temporary remote signed in and
-/// passed a read check, so a cancelled sign-in leaves it untouched.
+/// The sign-in runs on a private temporary rclone config (folder 0700, file
+/// 0600), so the client secret and the token never appear in a command line
+/// that other local accounts could read. Only after it signed in and read
+/// Drive is the remote's section written into the real rclone config, under
+/// the backup lock and atomically; other keys of the remote and all other
+/// remotes are kept. A cancelled sign-in, a failed read, a running backup or
+/// a failed write leave the existing remote untouched.
 /// Returns @{status, reason}; status 0 means connected. reason is one of
 /// connected, invalidClient, signInFailed, verifyFailed, backupRunning,
-/// updateFailed.
+/// updateFailed, configEncrypted (a password-protected rclone config).
 - (NSDictionary<NSString *, id> *)connectGoogleDriveForConfig:(NSDictionary<NSString *, NSString *> *)config
                                                       clientID:(NSString *)clientID
                                                   clientSecret:(NSString *)clientSecret;
