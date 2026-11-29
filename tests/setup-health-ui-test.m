@@ -156,7 +156,7 @@ int main(void) {
             @"googleClientStep4", @"googleClientStep5", @"googleClientOpen",
             @"googleClientWaiting", @"googleClientWrongType", @"googleClientInvalid",
             @"googleClientChooseFile", @"googleClientCancel", @"googleClientSigningIn",
-            @"googleClientBackupRunning"
+            @"googleClientBackupRunning", @"googleClientConfigEncrypted"
         ];
         BOOL localized = YES;
         for (NSString *language in SupportedLanguageCodes()) {
