@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## v2.11.1 - 2026-11-29
+
+Security fix for connecting Google Drive, and the look is switched from the menus.
 
 - Security (Linux): `drive-backup connect` passed the Google client secret and the OAuth token as command-line arguments to rclone, which other local accounts on a shared machine can read in `/proc/*/cmdline` during sign-in. The sign-in now runs against a private temporary rclone config file and the finished remote is written into the rclone config directly; neither secret appears in any command line. Reported by HANCORE-linux in the Omarchy plugin marketplace review.
 - Security (Mac): connecting Google Drive passed the client secret and OAuth token as rclone command-line arguments, which other local accounts can read; the sign-in now uses a private temporary rclone config and the remote is written into the rclone config directly.
