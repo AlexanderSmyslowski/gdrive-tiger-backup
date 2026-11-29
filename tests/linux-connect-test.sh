@@ -1,7 +1,9 @@
 #!/bin/bash
-# "drive-backup connect" of the Linux edition: reads the user's own
-# Google client file, connects a new remote, switches an existing remote only
-# after a temporary remote has signed in, and never while a backup runs.
+# "drive-backup connect" of the Linux edition: reads the user's own Google
+# client file, signs in against a private temporary rclone config, and writes
+# the finished remote into the real config only after Drive could be read,
+# never while a backup runs. Client secret and token must never appear in a
+# command line (other local users can read /proc/*/cmdline).
 # rclone is replaced by a recording fake; nothing talks to Google.
 set -u
 
@@ -26,25 +28,24 @@ mkdir -p "$WORK/share/bin" "$WORK/fakebin"
 printf '#!/bin/bash\nexit 0\n' >"$WORK/share/bin/backup-google-drive.sh"
 chmod +x "$WORK/share/bin/backup-google-drive.sh"
 
-# Fake rclone: one file per remote under $FAKE_RCLONE_DIR holding its settings;
-# every call is appended to calls.log. FAKE_RCLONE_FAIL_CREATE=1 makes sign-in fail.
+# Fake rclone over INI files: the real config is $FAKE_RCLONE_DIR/rclone.conf,
+# `--config FILE` picks another. Every argument list is appended to calls.log.
+# FAKE_RCLONE_FAIL_SIGNIN=1 makes the sign-in fail.
 cat >"$WORK/fakebin/rclone" <<'EOF'
 #!/bin/bash
 dir="$FAKE_RCLONE_DIR"
 printf '%s\n' "$*" >>"$dir/calls.log"
+conf="$dir/rclone.conf"
+if [[ "$1" == --config ]]; then conf="$2"; shift 2; fi
+section() { awk -v n="[$2]" '/^\[.*\]$/ { i = ($0 == n); next } i && NF' "$1" 2>/dev/null; }
 case "$1 ${2:-}" in
-  "listremotes "*) for f in "$dir"/remotes/*; do [[ -f "$f" ]] && printf '%s:\n' "${f##*/}"; done ;;
-  "config show") [[ -f "$dir/remotes/$3" ]] && cat "$dir/remotes/$3" ;;
-  "config create")
-    [[ "${FAKE_RCLONE_FAIL_CREATE:-0}" == 1 ]] && exit 1
-    name="$3"; shift 4
-    { printf 'type = drive\n'; for kv in "$@"; do printf '%s = %s\n' "${kv%%=*}" "${kv#*=}"; done
-      printf 'token = {"access_token":"new-%s"}\n' "$name"; } >"$dir/remotes/$name" ;;
+  "config file") printf 'Configuration file is stored at:\n%s\n' "$conf" ;;
+  "listremotes "*) sed -n 's/^\[\(.*\)\]$/\1:/p' "$conf" 2>/dev/null ;;
+  "config show") section "$conf" "$3" ;;
   "config update")
-    name="$3"; shift 3
-    for kv in "$@"; do [[ "$kv" == --* ]] && continue; printf '%s = %s\n' "${kv%%=*}" "${kv#*=}"; done >"$dir/remotes/$name" ;;
-  "config delete") rm -f "$dir/remotes/$3" ;;
-  "about "*) [[ -f "$dir/remotes/${2%:}" ]] ;;
+    [[ "${FAKE_RCLONE_FAIL_SIGNIN:-0}" == 1 ]] && exit 1
+    printf 'token = {"access_token":"new-%s"}\n' "$3" >>"$conf" ;;
+  "about "*) section "$conf" "${2%:}" | grep -q '^token = ' ;;
   *) exit 2 ;;
 esac
 EOF
@@ -53,47 +54,54 @@ chmod +x "$WORK/fakebin/rclone"
 new_home() {
   HOME_DIR="$WORK/home-$1"
   RC="$WORK/rclone-$1"
-  mkdir -p "$HOME_DIR/Downloads" "$RC/remotes"
+  mkdir -p "$HOME_DIR/Downloads" "$RC"
   : >"$RC/calls.log"
 }
 run_connect() {
   printf '%s' "${1:-}" | env HOME="$HOME_DIR" PATH="$WORK/fakebin:$PATH" FAKE_RCLONE_DIR="$RC" \
-    DRIVE_BACKUP_SHARE_DIR="$WORK/share" FAKE_RCLONE_FAIL_CREATE="${FAIL_CREATE:-0}" \
+    DRIVE_BACKUP_SHARE_DIR="$WORK/share" FAKE_RCLONE_FAIL_SIGNIN="${FAIL_SIGNIN:-0}" TMPDIR="$WORK" \
     /bin/bash "$COMMAND" connect 2>&1
 }
 desktop_json() { printf '{"installed":{"client_id":"%s","project_id":"p","client_secret":"%s"}}\n' "$ID" "$SECRET"; }
+no_secret_in_argv() { ! grep -q -e "$SECRET" -e 'token=' -e 'client_secret' "$RC/calls.log"; }
+no_signin_leftovers() { [[ -z "$(find "$WORK" -maxdepth 1 -name 'drive-backup-signin.*')" ]]; }
+gdrive() { awk '/^\[.*\]$/ { i = ($0 == "[gdrive]"); next } i && NF' "$RC/rclone.conf"; }
 
 # 1. New remote, client file picked up from Downloads with the default answer.
 new_home new
 desktop_json >"$HOME_DIR/Downloads/client_secret_42.json"
 output="$(run_connect $'\n')"
 saved="$HOME_DIR/.config/drive-backup/google-oauth-client.json"
-if grep -q "^client_id = $ID$" "$RC/remotes/gdrive" &&
-   grep -q '^scope = drive.readonly$' "$RC/remotes/gdrive" &&
+if gdrive | grep -qx "client_id = $ID" && gdrive | grep -qx 'scope = drive.readonly' &&
+   gdrive | grep -qx 'token = {"access_token":"new-signin"}' &&
    [[ -f "$saved" && "$(stat -c '%a' "$saved" 2>/dev/null || stat -f '%Lp' "$saved")" == 600 ]] &&
-   [[ "$output" != *"$SECRET"* ]]; then
-  pass "a new remote is created with the own client from Downloads; a private copy is kept; the secret is not printed"
+   [[ "$(stat -c '%a' "$RC/rclone.conf" 2>/dev/null || stat -f '%Lp' "$RC/rclone.conf")" == 600 ]] &&
+   [[ "$output" != *"$SECRET"* ]] && no_secret_in_argv && no_signin_leftovers; then
+  pass "a new remote gets the own client and token through files, never through command lines"
 else
-  fail "new remote: $output"
+  fail "new remote: $output / calls: $(tr '\n' '|' <"$RC/calls.log")"
 fi
 
-# 2. Existing remote on rclone's shared client is switched through a temporary remote.
+# 2. An existing remote on rclone's shared client is switched; its other keys
+#    and other remotes stay.
 new_home switch
-printf 'type = drive\nscope = drive.readonly\ntoken = {"access_token":"old"}\n' >"$RC/remotes/gdrive"
+printf '[other]\ntype = local\n\n[gdrive]\ntype = drive\nscope = drive.readonly\nroot_folder_id = abc\ntoken = {"access_token":"old"}\n' >"$RC/rclone.conf"
 desktop_json >"$HOME_DIR/Downloads/client_secret_42.json"
 output="$(run_connect $'\n')"
-if grep -q "^client_id = $ID$" "$RC/remotes/gdrive" &&
-   grep -q '^token = {"access_token":"new-gdrive-backup-new"}$' "$RC/remotes/gdrive" &&
-   grep -q 'config_refresh_token=false --non-interactive$' "$RC/calls.log" &&
-   [[ ! -e "$RC/remotes/gdrive-backup-new" ]]; then
-  pass "an existing remote takes the token of the signed-in temporary remote, which is removed"
+if gdrive | grep -qx "client_id = $ID" && gdrive | grep -qx 'token = {"access_token":"new-signin"}' &&
+   gdrive | grep -qx 'root_folder_id = abc' && ! gdrive | grep -q '"old"' &&
+   [[ "$(gdrive | grep -c '^token = ')" == 1 ]] &&
+   awk '/^\[other\]$/ { getline; print; exit }' "$RC/rclone.conf" | grep -qx 'type = local' &&
+   no_secret_in_argv && no_signin_leftovers; then
+  pass "an existing remote takes the new client and token, keeps its other keys and the other remotes"
 else
-  fail "switch: $output"
+  fail "switch: $output / $(cat "$RC/rclone.conf")"
 fi
 
 # 3. A running backup holds the lock: nothing is switched.
 new_home busy
-printf 'type = drive\ntoken = {"access_token":"old"}\n' >"$RC/remotes/gdrive"
+printf '[gdrive]\ntype = drive\ntoken = {"access_token":"old"}\n' >"$RC/rclone.conf"
+before="$(cat "$RC/rclone.conf")"
 desktop_json >"$HOME_DIR/Downloads/client_secret_42.json"
 lock="$HOME_DIR/.local/state/drive-backup/backup.lock"
 mkdir -p "${lock%/*}"
@@ -102,9 +110,7 @@ holder=$!
 for _ in 1 2 3 4 5 6 7 8 9 10; do flock -n "$lock" true 2>/dev/null || break; sleep 0.2; done
 output="$(run_connect $'\n')"
 kill "$holder" 2>/dev/null; wait "$holder" 2>/dev/null
-if [[ "$output" == *"a backup is running"* ]] &&
-   grep -q '"old"' "$RC/remotes/gdrive" && ! grep -q client_id "$RC/remotes/gdrive" &&
-   [[ ! -e "$RC/remotes/gdrive-backup-new" ]]; then
+if [[ "$output" == *"a backup is running"* && "$(cat "$RC/rclone.conf")" == "$before" ]] && no_signin_leftovers; then
   pass "while a backup holds the run lock the remote stays unchanged"
 else
   fail "busy lock: $output"
@@ -112,12 +118,12 @@ fi
 
 # 4. Sign-in fails: the existing remote stays as it was.
 new_home failed
-printf 'type = drive\ntoken = {"access_token":"old"}\n' >"$RC/remotes/gdrive"
+printf '[gdrive]\ntype = drive\ntoken = {"access_token":"old"}\n' >"$RC/rclone.conf"
+before="$(cat "$RC/rclone.conf")"
 desktop_json >"$HOME_DIR/Downloads/client_secret_42.json"
-output="$(FAIL_CREATE=1 run_connect $'\n')"
-if [[ "$output" == *"is unchanged"* ]] && grep -q '"old"' "$RC/remotes/gdrive" &&
-   [[ ! -e "$RC/remotes/gdrive-backup-new" ]]; then
-  pass "a failed sign-in leaves the existing remote unchanged"
+output="$(FAIL_SIGNIN=1 run_connect $'\n')"
+if [[ "$output" == *"is unchanged"* && "$(cat "$RC/rclone.conf")" == "$before" ]] && no_signin_leftovers; then
+  pass "a failed sign-in leaves the existing remote unchanged and removes the private sign-in files"
 else
   fail "failed sign-in: $output"
 fi
@@ -130,10 +136,23 @@ printf '{"hello":1}\n' >"$HOME_DIR/other.json"
 output2="$(run_connect "$HOME_DIR/other.json"$'\n')"
 if [[ "$output" == *'type \"Desktop app\"'* || "$output" == *'type "Desktop app"'* ]] &&
    [[ "$output2" == *"not a Google client file"* ]] &&
-   ! grep -q '^config create' "$RC/calls.log"; then
+   ! grep -q 'config update' "$RC/calls.log"; then
   pass "a web client or an unrelated file is refused before sign-in"
 else
   fail "refusal: $output / $output2"
+fi
+
+# 6. An encrypted rclone config is not edited.
+new_home encrypted
+printf '# Encrypted rclone configuration File\n\nRCLONE_ENCRYPT_V0:\nabc\n' >"$RC/rclone.conf"
+before="$(cat "$RC/rclone.conf")"
+desktop_json >"$HOME_DIR/Downloads/client_secret_42.json"
+output="$(run_connect $'\n')"
+if [[ "$output" == *"encrypted"* && "$(cat "$RC/rclone.conf")" == "$before" ]] &&
+   ! grep -q 'config update' "$RC/calls.log"; then
+  pass "an encrypted rclone configuration is left alone"
+else
+  fail "encrypted: $output"
 fi
 
 if (( failures > 0 )); then
