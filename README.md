@@ -24,6 +24,14 @@ and a clear status. No Terminal needed.
 - **It tells you the truth.** You see when each destination last completed a
   backup, and a failed run is reported instead of hidden.
 
+### Why not just…
+
+| Alternative | Difference |
+|---|---|
+| **Google Drive for desktop** | Two-way sync, not a backup — accidental deletions and ransomware propagate back to Drive. |
+| **Plain `rclone` + cron/launchd** | Uses the same engine underneath; this adds read-only safety rails, NAS mount & stall watchdogs, versioned restore with integrity verification, a guided Google OAuth client assistant, and a native status UI. |
+| **NAS cloud-sync apps** | Tied to one NAS vendor. GDrive Backup Tiger works with any SMB NAS *and* plain USB/APFS drives, leaves plain files readable without the app, and also ships a [Linux edition](docs/linux.md) + [Omarchy plugin](https://github.com/AlexanderSmyslowski/omarchy-drive-backup). |
+
 ## What you get
 
 - Backups to an external disk (APFS) or a NAS (SMB), on a daily schedule, at
@@ -69,6 +77,17 @@ Prefer 2005? Switch the look to Tiger under Settings or the View menu.
 The installer includes `rclone` and `jq`, so Homebrew is not required. If
 Homebrew versions are installed, the app and the engine prefer them and keep
 their updates.
+
+Or install via [Homebrew](https://github.com/AlexanderSmyslowski/homebrew-tap):
+
+```bash
+brew install --cask --no-quarantine alexandersmyslowski/tap/gdrive-backup-tiger
+```
+
+(`--no-quarantine` is only needed until Apple Developer ID notarization is live.)
+
+**On Linux or Omarchy?** See [Drive Backup for Linux](docs/linux.md) and the
+[Omarchy 4 bar widget & panel](https://github.com/AlexanderSmyslowski/omarchy-drive-backup).
 
 ### Schnellstart (Deutsch)
 
@@ -118,9 +137,11 @@ brew install rclone flock jq
   encryption, launchd and packaging
 - [Encryption](docs/encryption.md) · [Version history](docs/version-history.md)
   · [Signing and release](docs/signing-and-release.md)
-- [Linux edition (preview)](docs/linux.md): command, systemd timer,
-  notifications and a Waybar module for Omarchy and other Linux setups
+- [Linux edition](docs/linux.md): command, systemd timer, notifications, AUR
+  packaging, Waybar module, and the
+  [Omarchy 4 shell plugin](https://github.com/AlexanderSmyslowski/omarchy-drive-backup)
 - [Plan for the public launch](docs/public-launch-plan.md) ·
+  [Launch posts & checklist](docs/launch-posts.md) ·
   [Linux edition plan](docs/linux-omarchy-plan.md)
 
 GDrive Backup Tiger builds on [rclone](https://rclone.org). "Tiger" refers to

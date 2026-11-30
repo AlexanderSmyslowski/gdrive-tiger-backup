@@ -87,22 +87,33 @@ update costs the user permission prompts and can block a scheduled start.
 - [x] Issue templates (bug report with the diagnostics report, feature
   request), `CONTRIBUTING.md`, `SECURITY.md`.
 - [x] Private vulnerability reporting turned on.
+- [x] Comparison table in `README.md` ("Why not just…") and Homebrew tap
+  (`AlexanderSmyslowski/homebrew-tap`).
+- [x] `omarchy-drive-backup` polished: topics, homepage link, `v0.2.0` release,
+  and `social-preview.png` (upload once under Settings › General › Social
+  preview).
+- [x] Ready-to-post launch drafts prepared in `docs/launch-posts.md`.
 
 ## 5. Launch
 
-- [ ] "Show HN" on Hacker News.
-- [ ] Reddit: r/macapps, r/DataHoarder, r/synology or r/selfhosted (NAS).
-- [ ] Listings: AlternativeTo, MacUpdate.
-- [ ] German Mac sites: Mac & i (heise), iFun, Macwelt.
-- [ ] rclone community: wiki entry and forum post
-  (`docs/rclone-community-submission.md`).
-- [ ] Homebrew cask once releases are signed.
+Ready-to-post copy and rollout order live in `docs/launch-posts.md`.
+
+- [ ] Wave 1 (early feedback): Omarchy community, r/rclone, r/DataHoarder /
+  r/selfhosted, rclone forum (`docs/rclone-community-submission.md`).
+- [ ] Wave 2 (main launch, ideally once Apple notarization in step 2 lands):
+  "Show HN" on Hacker News, r/macapps, X / Bluesky / Mastodon.
+- [ ] Wave 3 (evergreen): Awesome-lists (`awesome-mac`, `awesome-backup`),
+  AlternativeTo, MacUpdate, German Mac sites (Mac & i / heise, iFun, Macwelt).
+- [~] Homebrew cask: tap live at `AlexanderSmyslowski/homebrew-tap` (drop
+  `--no-quarantine` once releases are signed; submit to `homebrew-cask` once
+  popular enough).
 - [ ] Answer every issue and comment in the first weeks quickly.
 
 ## 6. Later
 
-- [ ] Linux edition for Omarchy (`docs/linux-omarchy-plan.md`), which reaches a
-  second audience that likes trying new tools.
+- [x] Linux edition for Omarchy (`docs/linux-omarchy-plan.md` +
+  `AlexanderSmyslowski/omarchy-drive-backup`), shipped in v2.11.x with AUR
+  packaging in `packaging/aur/`.
 - [ ] Local MCP server and Codex plugin (same document, part B).
 
 ## Decisions for the maintainer
