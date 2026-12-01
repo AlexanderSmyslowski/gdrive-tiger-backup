@@ -119,6 +119,10 @@ platform_stat_device() {
   stat -c '%d' "$1"
 }
 
+platform_stat_mode() {
+  stat -c '%a' "$1"
+}
+
 platform_directory_devices() {
   find "$1" -xdev -type d -exec stat -c '%d' {} +
 }
@@ -246,11 +250,55 @@ nas_mount_is_verified() {
 # --- Destination identity (filesystem UUID instead of APFS volume UUID) ---
 
 linux_filesystem_uuid_for_target() {
-  findmnt -rn --target "$1" -o UUID 2>/dev/null || true
+  findmnt --json --target "$1" -o UUID 2>/dev/null | jq -r '.filesystems[0].uuid // empty' 2>/dev/null ||
+    findmnt -rn --target "$1" -o UUID 2>/dev/null || true
 }
 
 linux_mount_target_for_uuid() {
-  findmnt -rn -S "UUID=$1" -o TARGET 2>/dev/null | head -n 1
+  local uuid="$1" preferred="${2:-}" json count
+  json="$(findmnt --json -S "UUID=$uuid" -o TARGET 2>/dev/null || true)"
+  if [[ -n "$json" ]] && printf '%s' "$json" | jq -e '.filesystems | type == "array"' >/dev/null 2>&1; then
+    count="$(printf '%s' "$json" | jq '.filesystems | length')"
+    if [[ "$count" == "1" ]]; then
+      printf '%s' "$json" | jq -r '.filesystems[0].target // empty'
+      return 0
+    fi
+    if [[ "$count" -gt 1 && -n "$preferred" ]]; then
+      # Multiple mounts share the same filesystem UUID (e.g. Btrfs subvolumes or
+      # bind mounts). Accept only an exact, unique match for the configured path;
+      # otherwise fail closed rather than silently picking the first mount.
+      local matched_count
+      matched_count="$(printf '%s' "$json" | jq --arg p "${preferred%/}" '[.filesystems[] | select((.target | rtrimstr("/")) == $p)] | length')"
+      if [[ "$matched_count" == "1" ]]; then
+        printf '%s' "$json" | jq -r --arg p "${preferred%/}" '.filesystems[] | select((.target | rtrimstr("/")) == $p) | .target'
+        return 0
+      fi
+      return 1
+    fi
+    return 1
+  fi
+  # Fallback when a mock findmnt in tests does not support --json.
+  local matches=() line
+  while IFS= read -r line; do
+    [[ -n "$line" ]] && matches+=("$line")
+  done < <(findmnt -rn -S "UUID=$uuid" -o TARGET 2>/dev/null || true)
+  if (( ${#matches[@]} == 1 )); then
+    printf '%s' "${matches[0]}"
+    return 0
+  fi
+  if (( ${#matches[@]} > 1 )) && [[ -n "$preferred" ]]; then
+    local exact=()
+    for line in "${matches[@]}"; do
+      if [[ "${line%/}" == "${preferred%/}" ]]; then
+        exact+=("$line")
+      fi
+    done
+    if (( ${#exact[@]} == 1 )); then
+      printf '%s' "${exact[0]}"
+      return 0
+    fi
+  fi
+  return 1
 }
 
 resolve_configured_apfs_volume() {
@@ -267,7 +315,7 @@ resolve_configured_apfs_volume() {
     log "FEHLER: GDRIVE_BACKUP_VOLUME_UUID ist keine gueltige Dateisystem-UUID."
     return 64
   fi
-  mount_point="$(linux_mount_target_for_uuid "$BACKUP_VOLUME_UUID")"
+  mount_point="$(linux_mount_target_for_uuid "$BACKUP_VOLUME_UUID" "$CONFIGURED_APFS_VOLUME")"
   if [[ -z "$mount_point" ]]; then
     log "FEHLER: Das konfigurierte Backup-Dateisystem ist nicht eingehängt."
     return 69

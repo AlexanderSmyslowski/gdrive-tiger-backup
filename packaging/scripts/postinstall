@@ -61,10 +61,32 @@ require_trusted_config_store() {
   fi
 }
 
+require_trusted_user_library_dirs() {
+  local library_dir="$user_home/Library"
+  local logs_dir="$library_dir/Logs"
+  if [[ -L "$user_home" || ! -d "$user_home" ]] ||
+     path_has_untrusted_component "$library_dir" ||
+     path_has_untrusted_component "$agent_dir" ||
+     path_has_untrusted_component "$logs_dir" ||
+     [[ -L "$agent_dest" || ( -e "$agent_dest" && ! -f "$agent_dest" ) ]]; then
+    echo "The user Library destination path is not trusted." >&2
+    return 73
+  fi
+}
+
+run_as_console_user() {
+  if [[ "$(/usr/bin/id -u)" == "0" ]]; then
+    /usr/bin/sudo -u "$console_user" -H -- "$@"
+  else
+    "$@"
+  fi
+}
+
 require_trusted_config_store "$config_dir" || exit $?
-/bin/mkdir -p "$agent_dir" "$config_dir" "$user_home/Library/Logs"
+require_trusted_user_library_dirs || exit $?
+run_as_console_user /bin/mkdir -p "$agent_dir" "$config_dir" "$user_home/Library/Logs" || exit $?
 require_trusted_config_store "$config_dir" || exit $?
-/usr/sbin/chown "$console_uid:$console_gid" "$agent_dir" "$config_dir" "$user_home/Library/Logs"
+require_trusted_user_library_dirs || exit $?
 
 if [[ -L "$config_file" || ( -e "$config_file" && ! -f "$config_file" ) ]]; then
   echo "The legacy configuration is not a trusted regular file." >&2
@@ -72,12 +94,12 @@ if [[ -L "$config_file" || ( -e "$config_file" && ! -f "$config_file" ) ]]; then
 fi
 
 if [[ -f "$AGENT_SOURCE" ]]; then
-  /usr/bin/install -m 644 "$AGENT_SOURCE" "$agent_dest"
-  /usr/libexec/PlistBuddy -c 'Delete :EnvironmentVariables' "$agent_dest" >/dev/null 2>&1 || true
-  /usr/libexec/PlistBuddy -c 'Add :EnvironmentVariables dict' "$agent_dest"
-  /usr/libexec/PlistBuddy -c "Add :EnvironmentVariables:HOME string $user_home" "$agent_dest"
-  /usr/libexec/PlistBuddy -c 'Add :EnvironmentVariables:PATH string /opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/libexec/gdrive-tiger-backup/bin' "$agent_dest"
-  /usr/sbin/chown "$console_uid:$console_gid" "$agent_dest"
+  require_trusted_user_library_dirs || exit $?
+  run_as_console_user /usr/bin/install -m 644 "$AGENT_SOURCE" "$agent_dest" || exit $?
+  run_as_console_user /usr/libexec/PlistBuddy -c 'Delete :EnvironmentVariables' "$agent_dest" >/dev/null 2>&1 || true
+  run_as_console_user /usr/libexec/PlistBuddy -c 'Add :EnvironmentVariables dict' "$agent_dest" || exit $?
+  run_as_console_user /usr/libexec/PlistBuddy -c "Add :EnvironmentVariables:HOME string $user_home" "$agent_dest" || exit $?
+  run_as_console_user /usr/libexec/PlistBuddy -c 'Add :EnvironmentVariables:PATH string /opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/libexec/gdrive-tiger-backup/bin' "$agent_dest" || exit $?
 
   /bin/launchctl bootout "gui/$console_uid" "$agent_dest" >/dev/null 2>&1 || true
   /bin/launchctl bootstrap "gui/$console_uid" "$agent_dest" >/dev/null 2>&1 || true
@@ -87,33 +109,63 @@ reregister_schedule_agent "$console_uid" "$agent_dir" /bin/launchctl
 
 if [[ ! -f "$config_file" ]]; then
   new_install=1
-  {
-    printf 'GDRIVE_BACKUP_TARGET=apfs\n'
-    printf 'GDRIVE_BACKUP_VOLUME=/Volumes/GoogleDrive-Backup\n'
-    printf 'GDRIVE_BACKUP_VOLUME_NAME=GoogleDrive-Backup\n'
-    printf 'RCLONE_REMOTE=gdrive\n'
-    printf 'GDRIVE_BACKUP_LANG=auto\n'
-    printf 'GDRIVE_BACKUP_CONFIRM=1\n'
-    printf 'GDRIVE_BACKUP_AUTO_CREATE_VOLUME=1\n'
-    printf 'GDRIVE_BACKUP_VERSIONING=1\n'
-    printf 'GDRIVE_BACKUP_VERSIONS_SUBDIR=.gdrive-versions\n'
-    printf 'GDRIVE_BACKUP_RETENTION=1\n'
-    printf 'GDRIVE_BACKUP_ENCRYPTION=none\n'
-    printf 'GDRIVE_BACKUP_PAUSED=0\n'
-    printf 'GDRIVE_BACKUP_NOTIFY_FAILURES=1\n'
-    printf 'GDRIVE_BACKUP_NOTIFY_SUCCESSES=0\n'
-    printf 'GDRIVE_BACKUP_SCHEDULE=manual\n'
-  } >"$config_file"
+  # shellcheck disable=SC2016
+  run_as_console_user /bin/bash -c '
+    set -euo pipefail
+    umask 077
+    target="$1"
+    [[ ! -L "$target" ]]
+    tmp="$(/usr/bin/mktemp "${target}.init.XXXXXX")"
+    trap "/bin/rm -f -- \"\$tmp\"" EXIT
+    {
+      printf "GDRIVE_BACKUP_TARGET=apfs\n"
+      printf "GDRIVE_BACKUP_VOLUME=/Volumes/GoogleDrive-Backup\n"
+      printf "GDRIVE_BACKUP_VOLUME_NAME=GoogleDrive-Backup\n"
+      printf "RCLONE_REMOTE=gdrive\n"
+      printf "GDRIVE_BACKUP_LANG=auto\n"
+      printf "GDRIVE_BACKUP_CONFIRM=1\n"
+      printf "GDRIVE_BACKUP_AUTO_CREATE_VOLUME=1\n"
+      printf "GDRIVE_BACKUP_VERSIONING=1\n"
+      printf "GDRIVE_BACKUP_VERSIONS_SUBDIR=.gdrive-versions\n"
+      printf "GDRIVE_BACKUP_RETENTION=1\n"
+      printf "GDRIVE_BACKUP_ENCRYPTION=none\n"
+      printf "GDRIVE_BACKUP_PAUSED=0\n"
+      printf "GDRIVE_BACKUP_NOTIFY_FAILURES=1\n"
+      printf "GDRIVE_BACKUP_NOTIFY_SUCCESSES=0\n"
+      printf "GDRIVE_BACKUP_SCHEDULE=manual\n"
+    } >"$tmp"
+    /bin/chmod 600 "$tmp"
+    /bin/mv "$tmp" "$target"
+    trap - EXIT
+  ' _ "$config_file" || exit $?
 fi
-if [[ -f "$config_file" ]] && ! /usr/bin/grep -q '^GDRIVE_BACKUP_PAUSED=' "$config_file"; then
-  printf 'GDRIVE_BACKUP_PAUSED=0\n' >>"$config_file"
+if [[ -f "$config_file" && ! -L "$config_file" ]] && ! /usr/bin/grep -q '^GDRIVE_BACKUP_PAUSED=' "$config_file"; then
+  # shellcheck disable=SC2016
+  run_as_console_user /bin/bash -c 'set -euo pipefail; [[ -f "$1" && ! -L "$1" ]]; printf "GDRIVE_BACKUP_PAUSED=0\n" >>"$1"' _ "$config_file" || exit $?
 fi
-if [[ -f "$config_file" ]] && ! /usr/bin/grep -q '^GDRIVE_BACKUP_NOTIFY_FAILURES=' "$config_file"; then
-  printf 'GDRIVE_BACKUP_NOTIFY_FAILURES=1\n' >>"$config_file"
+if [[ -f "$config_file" && ! -L "$config_file" ]] && ! /usr/bin/grep -q '^GDRIVE_BACKUP_NOTIFY_FAILURES=' "$config_file"; then
+  # shellcheck disable=SC2016
+  run_as_console_user /bin/bash -c 'set -euo pipefail; [[ -f "$1" && ! -L "$1" ]]; printf "GDRIVE_BACKUP_NOTIFY_FAILURES=1\n" >>"$1"' _ "$config_file" || exit $?
 fi
 migrate_success_notification_preference() {
   local target="$1"
-  local temporary_config
+  # shellcheck disable=SC2016
+  local script='
+    set -euo pipefail
+    umask 077
+    target="$1"
+    [[ -f "$target" && ! -L "$target" ]]
+    temporary_config="$(/usr/bin/mktemp "${target}.successes.XXXXXX")"
+    trap "/bin/rm -f -- \"\$temporary_config\"" EXIT
+    /bin/cp -p "$target" "$temporary_config"
+    if [[ -s "$temporary_config" &&
+          "$(/usr/bin/tail -c 1 "$temporary_config" | /usr/bin/od -An -tx1 | /usr/bin/tr -d "[:space:]")" != "0a" ]]; then
+      printf "\n" >>"$temporary_config"
+    fi
+    printf "GDRIVE_BACKUP_NOTIFY_SUCCESSES=0\n" >>"$temporary_config"
+    /bin/mv "$temporary_config" "$target"
+    trap - EXIT
+  '
   if [[ ! -f "$target" || -L "$target" ]]; then
     echo "Refusing to update an untrusted configuration file: $target" >&2
     return 73
@@ -121,14 +173,11 @@ migrate_success_notification_preference() {
   if /usr/bin/grep -q '^GDRIVE_BACKUP_NOTIFY_SUCCESSES=' "$target"; then
     return
   fi
-  temporary_config="$(/usr/bin/mktemp "${target}.successes.XXXXXX")" || return
-  /bin/cp -p "$target" "$temporary_config" || return
-  if [[ -s "$temporary_config" &&
-        "$(/usr/bin/tail -c 1 "$temporary_config" | /usr/bin/od -An -tx1 | /usr/bin/tr -d '[:space:]')" != "0a" ]]; then
-    printf '\n' >>"$temporary_config" || return
+  if [[ "$(/usr/bin/id -u)" == "0" && -n "${console_user:-}" ]]; then
+    /usr/bin/sudo -u "$console_user" -H -- /bin/bash -c "$script" _ "$target"
+  else
+    /bin/bash -c "$script" _ "$target"
   fi
-  printf 'GDRIVE_BACKUP_NOTIFY_SUCCESSES=0\n' >>"$temporary_config" || return
-  /bin/mv "$temporary_config" "$target"
 }
 
 trusted_active_profile_config() {
@@ -184,8 +233,9 @@ migrate_notification_success_preferences() {
 }
 
 migrate_notification_success_preferences || exit $?
-/bin/chmod 600 "$config_file"
-/usr/sbin/chown "$console_uid:$console_gid" "$config_file"
+if [[ -f "$config_file" && ! -L "$config_file" ]]; then
+  run_as_console_user /bin/chmod 600 "$config_file" || exit $?
+fi
 
 if [[ -d "$APP_PATH" && -x "$SCRIPT_PATH" ]]; then
   if [[ "$new_install" == "1" ]]; then

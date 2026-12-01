@@ -1831,6 +1831,7 @@ static const CGFloat GDTHistoryRunHeight = 17.0;
 @property(nonatomic, strong) NSWindow *diagnosticsWindow;
 @property(nonatomic, strong) GDTDiagnosticsView *diagnosticsView;
 @property(nonatomic) NSUInteger diagnosticsGeneration;
+@property(nonatomic) BOOL diagnosticsRefreshInFlight;
 @property(nonatomic, strong) GDTUpdateChecker *updateChecker;
 @property(nonatomic) BOOL updateChecking;
 @property(nonatomic, strong) NSTimer *updateCheckTimer;
@@ -5253,6 +5254,10 @@ didReceiveNotificationResponse:(UNNotificationResponse *)response
             }
             innerSelf.lastOverviewSnapshot = displaySnapshot;
             innerSelf.lastHistoryRows = historyRows;
+            NSString *resolvedStatus = displaySnapshot[@"status"] ?: @"unknown";
+            if (![resolvedStatus isEqualToString:@"running"] && !innerSelf.adHocRunChoice) {
+                innerSelf.overviewLaunchPending = NO;
+            }
             if ([innerSelf.window.contentView isKindOfClass:TigerOverviewView.class]) {
                 [innerSelf applyOverviewSnapshot:displaySnapshot
                                           toView:(TigerOverviewView *)innerSelf.window.contentView];
@@ -6251,15 +6256,17 @@ didReceiveNotificationResponse:(UNNotificationResponse *)response
     if (generation != self.diagnosticsGeneration || !self.diagnosticsView) {
         return;
     }
+    self.diagnosticsRefreshInFlight = NO;
     self.diagnosticsView.report = report ?: @"";
     self.diagnosticsView.loading = NO;
     [self.diagnosticsView applySnapshot:snapshot ?: @{}];
 }
 
 - (void)refreshDiagnostics {
-    if (!self.diagnosticsView || self.diagnosticsView.loading) {
+    if (!self.diagnosticsView || self.diagnosticsRefreshInFlight) {
         return;
     }
+    self.diagnosticsRefreshInFlight = YES;
     self.diagnosticsView.loading = YES;
     NSUInteger generation = ++self.diagnosticsGeneration;
     NSDictionary<NSString *, NSString *> *config = [[self savedSetupConfig] copy];
@@ -7566,15 +7573,27 @@ didReceiveNotificationResponse:(UNNotificationResponse *)response
 }
 
 - (void)openNASInFinder:(id)sender {
-    NSString *urlString = self.nasURLField.stringValue;
+    (void)sender;
+    NSString *urlString = [self.nasURLField.stringValue
+        stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
     if (!urlString.length) {
         NSDictionary *service = self.discoveredNasPopup.selectedItem.representedObject;
-        urlString = service[@"url"];
+        urlString = [service[@"url"]
+            stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
     }
     if (!urlString.length) {
         return;
     }
-    NSURL *url = [NSURL URLWithString:urlString];
+    NSURLComponents *components = [NSURLComponents componentsWithString:urlString];
+    NSString *scheme = components.scheme.lowercaseString;
+    if (!([scheme isEqualToString:@"smb"] ||
+          [scheme isEqualToString:@"afp"] ||
+          [scheme isEqualToString:@"nfs"]) ||
+        !components.host.length ||
+        components.password.length > 0) {
+        return;
+    }
+    NSURL *url = components.URL;
     if (url) {
         [NSWorkspace.sharedWorkspace openURL:url];
         [NSTimer scheduledTimerWithTimeInterval:2.0 repeats:NO block:^(NSTimer *timer) {
@@ -8318,6 +8337,7 @@ didReceiveNotificationResponse:(UNNotificationResponse *)response
     }
     if (sender == self.diagnosticsWindow) {
         self.diagnosticsGeneration++;
+        self.diagnosticsRefreshInFlight = NO;
         self.diagnosticsView.loading = NO;
         return YES;
     }
@@ -8349,6 +8369,7 @@ didReceiveNotificationResponse:(UNNotificationResponse *)response
         self.restoreCatalog = nil;
         self.restoreCopier = nil;
     } else if (closingWindow == self.diagnosticsWindow) {
+        self.diagnosticsRefreshInFlight = NO;
         self.diagnosticsWindow = nil;
         self.diagnosticsView = nil;
     } else if (closingWindow == self.setupWindow) {

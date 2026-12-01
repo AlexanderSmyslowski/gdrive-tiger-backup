@@ -130,7 +130,18 @@ static NSTimeInterval const GDTUpdateCheckInterval = 24.0 * 60.0 * 60.0;
     [self.updateDownloader downloadVersion:version toDirectory:directory
                                 completion:^(NSString *packagePath, NSString *failureReason) {
         NSString *problem = failureReason;
-        if (packagePath && !problem) problem = [weakSelf updatePackageProblemAtPath:packagePath];
+        NSString *expectedSHA256 = nil;
+        if (packagePath && !problem) {
+            expectedSHA256 = GDTSHA256OfFile(packagePath);
+            if (!expectedSHA256.length) {
+                problem = @"checksum_mismatch";
+            } else {
+                problem = [weakSelf updatePackageProblemAtPath:packagePath];
+                if (!problem && ![GDTSHA256OfFile(packagePath) isEqualToString:expectedSHA256]) {
+                    problem = @"checksum_mismatch";
+                }
+            }
+        }
         dispatch_async(dispatch_get_main_queue(), ^{
             typeof(self) strongSelf = weakSelf;
             if (!strongSelf) return;
@@ -140,7 +151,7 @@ static NSTimeInterval const GDTUpdateCheckInterval = 24.0 * 60.0 * 60.0;
                 [strongSelf presentUpdateFailure:problem];
                 return;
             }
-            [strongSelf launchPrivilegedInstallOfPackage:packagePath version:version];
+            [strongSelf launchPrivilegedInstallOfPackage:packagePath version:version expectedSHA256:expectedSHA256];
         });
     }];
 }
@@ -162,15 +173,43 @@ static NSTimeInterval const GDTUpdateCheckInterval = 24.0 * 60.0 * 60.0;
 // The package's postinstall restarts the app's launch agent, which ends this
 // process. The installer therefore runs in its own session so it survives
 // that restart, and reports its exit status in a file the next launch reads.
-- (void)launchPrivilegedInstallOfPackage:(NSString *)packagePath version:(NSString *)version {
+// The privileged shell copies the package into a root-owned 0700 staging
+// directory and re-verifies its SHA-256 (and Developer ID signature when
+// configured) before invoking installer(8) to prevent TOCTOU tampering.
+- (void)launchPrivilegedInstallOfPackage:(NSString *)packagePath
+                                 version:(NSString *)version
+                          expectedSHA256:(NSString *)expectedSHA256 {
+    NSCharacterSet *hex = [NSCharacterSet characterSetWithCharactersInString:@"0123456789abcdef"];
+    if (expectedSHA256.length != 64 ||
+        [expectedSHA256 rangeOfCharacterFromSet:hex.invertedSet].location != NSNotFound) {
+        self.updateInstallState = nil;
+        [NSFileManager.defaultManager removeItemAtPath:[self updateWorkDirectory] error:nil];
+        [self presentUpdateFailure:@"checksum_mismatch"];
+        return;
+    }
     self.updateInstallState = @"installing";
     NSString *resultPath = [self updateResultPath];
     [NSFileManager.defaultManager removeItemAtPath:resultPath error:nil];
+    NSString *trustedTeamID = GDTUpdateTrustedTeamID ?: @"";
     NSString *script =
         @"/usr/bin/osascript"
         @" -e 'on run argv'"
-        @" -e 'do shell script \"/usr/sbin/installer -pkg \" & quoted form of (item 1 of argv) & \" -target /\" with administrator privileges'"
-        @" -e 'end run' \"$1\" >/dev/null 2>\"$3.err\";"
+        @" -e 'do shell script \"set -eu; pkg=\" & quoted form of (item 1 of argv)"
+        @" & \"; expected=\" & quoted form of (item 2 of argv)"
+        @" & \"; team=\" & quoted form of (item 3 of argv)"
+        @" & \"; stage=$(/usr/bin/mktemp -d /private/tmp/gdrive-update-stage.XXXXXX);"
+        @" cleanup() { /bin/rm -rf \\\"$stage\\\"; }; trap cleanup EXIT;"
+        @" /bin/chmod 700 \\\"$stage\\\";"
+        @" [ ! -L \\\"$pkg\\\" ] && [ -f \\\"$pkg\\\" ];"
+        @" /bin/cp -p \\\"$pkg\\\" \\\"$stage/update.pkg\\\";"
+        @" actual=$(/usr/bin/shasum -a 256 -- \\\"$stage/update.pkg\\\"); actual=${actual%% *};"
+        @" [ \\\"$actual\\\" = \\\"$expected\\\" ];"
+        @" if [ -n \\\"$team\\\" ]; then"
+        @" sig=$(/usr/sbin/pkgutil --check-signature \\\"$stage/update.pkg\\\");"
+        @" case \\\"$sig\\\" in *\\\"Status: signed by a developer certificate issued by Apple\\\"*\\\"Developer ID Installer:\\\"*\\\"($team)\\\"*) ;; *) exit 1 ;; esac;"
+        @" fi;"
+        @" /usr/sbin/installer -pkg \\\"$stage/update.pkg\\\" -target /\" with administrator privileges'"
+        @" -e 'end run' \"$1\" \"$4\" \"$5\" >/dev/null 2>\"$3.err\";"
         @" status=$?; cancelled=0;"
         @" /usr/bin/grep -q -- '(-128)' \"$3.err\" && cancelled=1;"
         @" /bin/rm -f \"$3.err\";"
@@ -178,7 +217,8 @@ static NSTimeInterval const GDTUpdateCheckInterval = 24.0 * 60.0 * 60.0;
         @" && /bin/mv -f \"$3.tmp\" \"$3\"";
     const char *argv[] = {
         "/bin/sh", "-c", script.fileSystemRepresentation, "gdt-update",
-        packagePath.fileSystemRepresentation, version.UTF8String, resultPath.fileSystemRepresentation, NULL
+        packagePath.fileSystemRepresentation, version.UTF8String, resultPath.fileSystemRepresentation,
+        expectedSHA256.UTF8String, trustedTeamID.UTF8String, NULL
     };
     posix_spawnattr_t attributes;
     posix_spawnattr_init(&attributes);
@@ -212,12 +252,28 @@ static NSTimeInterval const GDTUpdateCheckInterval = 24.0 * 60.0 * 60.0;
 }
 
 - (void)pollUpdateInstallResult {
+    BOOL exited = NO;
     if (self.updateInstallPID > 0) {
         int status = 0;
-        if (waitpid(self.updateInstallPID, &status, WNOHANG) == self.updateInstallPID) self.updateInstallPID = 0;
+        pid_t reaped = waitpid(self.updateInstallPID, &status, WNOHANG);
+        if (reaped == self.updateInstallPID || (reaped < 0 && errno == ECHILD)) {
+            self.updateInstallPID = 0;
+            exited = YES;
+        }
+    } else {
+        exited = YES;
     }
     NSDictionary *result = [self readUpdateResult];
-    if (!result) return;
+    if (!result) {
+        if (exited) {
+            [self.updateResultTimer invalidate];
+            self.updateResultTimer = nil;
+            self.updateInstallState = nil;
+            [NSFileManager.defaultManager removeItemAtPath:[self updateWorkDirectory] error:nil];
+            [self presentUpdateFailure:@"installer"];
+        }
+        return;
+    }
     [self.updateResultTimer invalidate];
     self.updateResultTimer = nil;
     self.updateInstallState = nil;

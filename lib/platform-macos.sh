@@ -91,6 +91,10 @@ platform_stat_device() {
   /usr/bin/stat -f '%d' "$1"
 }
 
+platform_stat_mode() {
+  /usr/bin/stat -f '%Lp' "$1"
+}
+
 platform_directory_devices() {
   /usr/bin/find -x "$1" -type d -exec /usr/bin/stat -f '%d' {} +
 }
