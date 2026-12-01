@@ -1,0 +1,82 @@
+name: Check Bundled Tools
+
+on:
+  schedule:
+    # Weekly check on Mondays at 07:23 UTC
+    - cron: '23 7 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: check-bundled-tools
+  cancel-in-progress: false
+
+jobs:
+  check-updates:
+    name: Check rclone and jq releases
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Check for upstream rclone and jq updates
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/update-bundled-tools.sh --apply
+
+      - name: Open or update pull request
+        if: steps.check.outputs.updated == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SUMMARY: ${{ steps.check.outputs.summary }}
+          RCLONE_OLD: ${{ steps.check.outputs.rclone_old }}
+          RCLONE_NEW: ${{ steps.check.outputs.rclone_new }}
+          JQ_OLD: ${{ steps.check.outputs.jq_old }}
+          JQ_NEW: ${{ steps.check.outputs.jq_new }}
+        run: |
+          branch="chore/update-bundled-tools"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git checkout -B "$branch"
+          git add packaging/bundled-tools.conf
+          if git diff --cached --quiet; then
+            echo "No changes to commit."
+            exit 0
+          fi
+
+          git commit -m "chore: update bundled tools (${SUMMARY})"
+          git push --force-with-lease origin "$branch"
+
+          body="$(cat <<EOF
+          ## Summary
+          Automated update check found newer upstream releases for the bundled installer tools:
+
+          - **rclone:** \`${RCLONE_OLD}\` → \`${RCLONE_NEW}\` (https://github.com/rclone/rclone/releases/tag/${RCLONE_NEW})
+          - **jq:** \`${JQ_OLD}\` → \`${JQ_NEW}\` (https://github.com/jqlang/jq/releases/tag/${JQ_NEW})
+
+          All SHA-256 checksums in \`packaging/bundled-tools.conf\` were read from the official upstream checksum manifests.
+
+          ## Verification
+          CI runs \`fetch-bundled-tools.sh\` and builds/verifies the macOS installer automatically on this PR.
+          EOF
+          )"
+
+          existing_pr="$(gh pr list --head "$branch" --state open --json number --jq '.[0].number // empty')"
+          if [[ -n "$existing_pr" ]]; then
+            gh pr edit "$existing_pr" \
+              --title "chore: update bundled tools (${SUMMARY})" \
+              --body "$body"
+          else
+            gh pr create \
+              --base main \
+              --head "$branch" \
+              --title "chore: update bundled tools (${SUMMARY})" \
+              --body "$body"
+          fi

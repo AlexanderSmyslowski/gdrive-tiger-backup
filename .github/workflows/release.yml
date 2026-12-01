@@ -100,3 +100,17 @@ jobs:
             --latest \
             --title "$GITHUB_REF_NAME" \
             --notes-file "$notes_path"
+
+      - name: Notify Homebrew tap (optional instant sync)
+        env:
+          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          if [[ -z "$HOMEBREW_TAP_TOKEN" ]]; then
+            echo "HOMEBREW_TAP_TOKEN is not configured; AlexanderSmyslowski/homebrew-tap will sync automatically on schedule."
+            exit 0
+          fi
+          curl -fsSL -X POST \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer ${HOMEBREW_TAP_TOKEN}" \
+            "https://api.github.com/repos/AlexanderSmyslowski/homebrew-tap/dispatches" \
+            -d "{\"event_type\":\"gdrive-release\",\"client_payload\":{\"version\":\"${GITHUB_REF_NAME#v}\"}}"
