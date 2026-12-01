@@ -408,6 +408,33 @@ int main(void) {
                 CallList(invalidCodecCatalog, @"childrenAtRelativePath:error:", @"", &error);
             Assert(invalidCodecChildren.count == 0 && error != nil,
                    @"restore browser fails closed for an unknown NAS codec manifest");
+
+            NSURL *backslashSource = [root URLByAppendingPathComponent:@"My Drive/report\\2026.txt"];
+            Write(backslashSource, @"backslash payload");
+            error = nil;
+            NSArray<NSDictionary<NSString *, id> *> *backslashVersions =
+                CallList(catalog, @"versionsForRelativePath:error:", @"My Drive/report\\2026.txt", &error);
+            error = nil;
+            NSDictionary *backslashRestore = backslashVersions.count > 0
+                ? restore(copier, restoreSelector, backslashVersions.firstObject[@"sourceURL"], output, &error)
+                : nil;
+            NSString *backslashContent = backslashRestore[@"destinationURL"]
+                ? [NSString stringWithContentsOfURL:backslashRestore[@"destinationURL"]
+                                           encoding:NSUTF8StringEncoding error:nil]
+                : nil;
+            Assert(!error && [backslashContent isEqualToString:@"backslash payload"],
+                   @"restore integrity verification succeeds for filenames containing backslashes");
+
+            NSURL *outsideSecret = [outside URLByAppendingPathComponent:@"outside-secret.txt"];
+            Write(outsideSecret, @"secret");
+            NSString *traversalPath = [NSString stringWithFormat:@"%@/My Drive/../../%@/%@",
+                                       root.URLByResolvingSymlinksInPath.path,
+                                       outside.lastPathComponent, @"outside-secret.txt"];
+            NSURL *traversalURL = [NSURL fileURLWithPath:traversalPath];
+            error = nil;
+            NSDictionary *traversalRestore = restore(copier, restoreSelector, traversalURL, output, &error);
+            Assert(traversalRestore == nil && error != nil,
+                   @"restore rejects dot-dot path traversal outside the backup root");
         }
 
         Assert(!fileManager.usedTrash,

@@ -146,9 +146,92 @@ if [[ -z "$CONFIG_FILE" ]]; then
     fi
   fi
 fi
-if [[ -f "$CONFIG_FILE" ]]; then
-  # shellcheck source=/dev/null
-  source "$CONFIG_FILE"
+load_config_file() {
+  local config_path="$1"
+  local line key raw value decoded i ch next perm_bits
+
+  if [[ "$config_path" == "/dev/null" ]]; then
+    return 0
+  fi
+  if [[ -L "$config_path" || ! -f "$config_path" ]]; then
+    printf 'FEHLER: Konfigurationsdatei ist keine regulaere Datei: %s\n' "$config_path" >&2
+    return 78
+  fi
+  if perm_bits="$(platform_stat_mode "$config_path" 2>/dev/null)" && [[ "$perm_bits" =~ ^[0-7]{3,4}$ ]]; then
+    # Reject group- or world-writable config files (octal 0022 write bits).
+    if (( (8#$perm_bits & 8#0022) != 0 )); then
+      printf 'FEHLER: Konfigurationsdatei darf nicht fuer Gruppe oder andere beschreibbar sein: %s\n' "$config_path" >&2
+      return 78
+    fi
+  fi
+
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line="${line%$'\r'}"
+    [[ "$line" =~ ^[[:space:]]*(#.*)?$ ]] && continue
+    [[ "$line" =~ ^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*)=(.*)$ ]] || continue
+    key="${BASH_REMATCH[1]}"
+    raw="${BASH_REMATCH[2]}"
+
+    # Only load explicit persistent data settings; never execute shell syntax
+    # or allow config files to override executable paths or process gates.
+    case "$key" in
+      GDRIVE_BACKUP_PROFILE_ID|GDRIVE_BACKUP_PROFILE_NAME|\
+      GDRIVE_BACKUP_TARGET|GDRIVE_BACKUP_VOLUME|GDRIVE_BACKUP_VOLUME_NAME|\
+      GDRIVE_BACKUP_VOLUME_UUID|GDRIVE_BACKUP_VOLUMES_ROOT|GDRIVE_BACKUP_DEST_ROOT|\
+      GDRIVE_BACKUP_NAS_URL|GDRIVE_BACKUP_NAS_MOUNT|GDRIVE_BACKUP_NAS_SUBDIR|\
+      GDRIVE_BACKUP_NAS_START_ON_MOUNT|GDRIVE_BACKUP_NAS_READY_TIMEOUT_SECONDS|\
+      GDRIVE_BACKUP_NAS_MOUNT_TIMEOUT_SECONDS|GDRIVE_BACKUP_NAS_FILE_TIMEOUT_SECONDS|\
+      GDRIVE_BACKUP_NAS_PRIVACY_PROBE_TIMEOUT_SECONDS|GDRIVE_BACKUP_NAS_RECHECK_SECONDS|\
+      GDRIVE_BACKUP_NAS_WATCH_SECONDS|\
+      RCLONE_REMOTE|GDRIVE_BACKUP_CRYPT_REMOTE|GDRIVE_BACKUP_ENCRYPTION|\
+      GDRIVE_BACKUP_LANG|GDRIVE_BACKUP_CONFIRM|GDRIVE_BACKUP_AUTO_CREATE_VOLUME|\
+      GDRIVE_BACKUP_VERSIONING|GDRIVE_BACKUP_VERSIONS_SUBDIR|\
+      GDRIVE_BACKUP_RETENTION|GDRIVE_BACKUP_RETENTION_PURGE_DAYS|\
+      GDRIVE_BACKUP_PAUSED|GDRIVE_BACKUP_SCHEDULE|\
+      GDRIVE_BACKUP_NOTIFY_FAILURES|GDRIVE_BACKUP_NOTIFY_SUCCESSES|\
+      GDRIVE_BACKUP_NOTIFICATION_MONITOR_STARTED_AT|\
+      GDRIVE_BACKUP_SUCCESS_NOTIFICATION_MONITOR_STARTED_AT|\
+      GDRIVE_BACKUP_LOG|GDRIVE_BACKUP_LOCK|GDRIVE_BACKUP_LOG_MAX_BYTES|\
+      GDRIVE_BACKUP_MIN_FREE_MB|GDRIVE_BACKUP_STALL_SECONDS|\
+      GDRIVE_BACKUP_STALL_CHECK_SECONDS|GDRIVE_BACKUP_HISTORY_FILE|\
+      GDRIVE_BACKUP_SUMMARY_STATE_FILE|GDRIVE_BACKUP_PROGRESS_STATE_FILE|\
+      MOUNT_SETTLE_SECONDS)
+        ;;
+      *)
+        continue
+        ;;
+    esac
+
+    value=""
+    if [[ "$raw" == "'"*"'" && "${#raw}" -ge 2 ]]; then
+      decoded="${raw:1:${#raw}-2}"
+      # Decode shell single-quote escapes written by ConfigSupport ('\'')
+      value="${decoded//\'\\\'\'/\'}"
+    elif [[ "$raw" == '"'*'"' && "${#raw}" -ge 2 ]]; then
+      decoded="${raw:1:${#raw}-2}"
+      value=""
+      i=0
+      while (( i < ${#decoded} )); do
+        ch="${decoded:i:1}"
+        if [[ "$ch" == "\\" && $((i + 1)) -lt ${#decoded} ]]; then
+          next="${decoded:i+1:1}"
+          case "$next" in
+            \"|\\|\$|\`) value+="$next"; i=$((i + 2)); continue ;;
+          esac
+        fi
+        value+="$ch"
+        i=$((i + 1))
+      done
+    else
+      # Unquoted literal value (trim trailing whitespace only)
+      value="${raw%"${raw##*[![:space:]]}"}"
+    fi
+    printf -v "$key" '%s' "$value"
+  done <"$config_path"
+}
+
+if [[ -e "$CONFIG_FILE" || -L "$CONFIG_FILE" ]]; then
+  load_config_file "$CONFIG_FILE" || exit $?
 fi
 
 if [[ "$_GDT_PROCESS_TRIGGER_SET" == "1" ]]; then
@@ -1451,6 +1534,7 @@ purge_retention_quarantine() {
     fi
     if ! validate_retention_destination_identity "$path" ||
        ! validate_configured_apfs_tree "$path" ||
+       ! validate_nas_destination_paths "$path" ||
        ! validate_encrypted_destination_tree "$path"; then
       log "WARNUNG: Quarantaene-Eintrag bleibt erhalten, weil das Ziel nicht sicher bestaetigt ist: $(safe_name "$name")"
       kept=$((kept + 1))
@@ -3130,10 +3214,13 @@ run_with_timeout() {
   local seconds="$1"
   shift
 
-  "$@" &
+  # Close run lock fd 9 in timed children and the watchdog subshell so an
+  # orphaned sleep never holds the exclusive backup lock after exit.
+  "$@" 9>&- &
   local command_pid=$!
 
   (
+    exec 9>&-
     sleep "$seconds"
     kill "$command_pid" 2>/dev/null || true
     # A process stuck in a network file system call can ignore TERM.
@@ -3735,13 +3822,112 @@ ensure_backup_volume() {
 }
 
 nas_url_has_embedded_password() {
-  local authority userinfo
-  [[ "$NAS_URL" == smb://* ]] || return 1
-  authority="${NAS_URL#smb://}"
+  local lower_url authority userinfo
+  [[ "$NAS_URL" == *"://"* ]] || return 1
+  lower_url="$(lowercase "$NAS_URL")"
+  authority="${lower_url#*://}"
   authority="${authority%%/*}"
   [[ "$authority" == *"@"* ]] || return 1
   userinfo="${authority%@*}"
-  [[ "$userinfo" == *":"* ]]
+  [[ "$userinfo" == *":"* || "$userinfo" == *"%3a"* ]]
+}
+
+validate_nas_destination_paths() {
+  local check_path="${1:-$DEST_ROOT}"
+  local resolved_mount resolved_dest existing_ancestor mount_device dest_device
+
+  [[ "$BACKUP_TARGET" == "nas" ]] || return 0
+  if [[ -z "$NAS_MOUNT" || -L "$NAS_MOUNT" ]]; then
+    log "FEHLER: NAS-Mountpunkt ist ungueltig oder ein symbolischer Link."
+    return 1
+  fi
+  if [[ -n "$NAS_SUBDIR" ]]; then
+    if [[ "$NAS_SUBDIR" == /* || "$NAS_SUBDIR" == *[[:cntrl:]]* ]]; then
+      log "FEHLER: GDRIVE_BACKUP_NAS_SUBDIR enthaelt unsichere Pfadbestandteile."
+      return 1
+    fi
+    case "/${NAS_SUBDIR}/" in
+      *"//"*|*"/./"*|*"/../"*)
+        log "FEHLER: GDRIVE_BACKUP_NAS_SUBDIR enthaelt unsichere Pfadbestandteile."
+        return 1
+        ;;
+    esac
+  fi
+  if [[ -z "$check_path" || "$check_path" == *[[:cntrl:]]* ]]; then
+    log "FEHLER: NAS-Zielpfad ist ungueltig."
+    return 1
+  fi
+  case "/${check_path#/}/" in
+    *"//"*|*"/./"*|*"/../"*)
+      log "FEHLER: NAS-Zielpfad enthaelt unsichere Pfadbestandteile."
+      return 1
+      ;;
+  esac
+  if ! resolved_mount="$(canonical_existing_directory "$NAS_MOUNT")"; then
+    log "FEHLER: NAS-Mountpunkt kann nicht sicher aufgeloest werden: $NAS_MOUNT"
+    return 1
+  fi
+  local root_anchor="$resolved_mount"
+  local enforce_mount_device=1
+  if [[ "$check_path" == "${NAS_MOUNT%/}/"* ]]; then
+    resolved_dest="${resolved_mount%/}/${check_path#"${NAS_MOUNT%/}/"}"
+  elif [[ "$check_path" == "$NAS_MOUNT" ]]; then
+    resolved_dest="$resolved_mount"
+  elif [[ "$check_path" == "$resolved_mount" || "$check_path" == "${resolved_mount%/}/"* ]]; then
+    resolved_dest="$check_path"
+  elif [[ -n "${GDRIVE_BACKUP_DEST_ROOT:-}" &&
+          ( "$check_path" == "$DEST_ROOT" || "$check_path" == "${DEST_ROOT%/}/"* ) ]]; then
+    # Explicit GDRIVE_BACKUP_DEST_ROOT overrides may point outside NAS_MOUNT;
+    # still enforce no symlinks and strict containment under DEST_ROOT.
+    if [[ -L "$DEST_ROOT" ]]; then
+      log "FEHLER: NAS-Zielpfad darf kein symbolischer Link sein."
+      return 1
+    fi
+    local dest_root_probe="$DEST_ROOT"
+    if ! root_anchor="$(canonical_existing_ancestor "$dest_root_probe")"; then
+      log "FEHLER: NAS-Zielpfad kann nicht sicher aufgeloest werden."
+      return 1
+    fi
+    resolved_dest="$check_path"
+    if [[ "$check_path" == "$DEST_ROOT" ]]; then
+      resolved_dest="$root_anchor"
+    elif [[ -d "$DEST_ROOT" ]]; then
+      root_anchor="$(canonical_existing_directory "$DEST_ROOT")" || return 1
+      resolved_dest="${root_anchor%/}/${check_path#"${DEST_ROOT%/}/"}"
+    fi
+    enforce_mount_device=0
+  else
+    log "FEHLER: NAS-Zielpfad liegt ausserhalb des NAS-Mountpunkts."
+    return 1
+  fi
+  if [[ -L "$resolved_dest" ]] || path_has_existing_symlink_component "$root_anchor" "$resolved_dest"; then
+    log "FEHLER: NAS-Zielpfad darf keine symbolisch verknuepfte Pfadkomponente enthalten."
+    return 1
+  fi
+  local ancestor_probe="$resolved_dest"
+  if [[ -e "$ancestor_probe" && ! -d "$ancestor_probe" ]]; then
+    ancestor_probe="$(/usr/bin/dirname "$ancestor_probe")"
+  fi
+  if ! existing_ancestor="$(canonical_existing_ancestor "$ancestor_probe")"; then
+    log "FEHLER: NAS-Zielpfad kann nicht sicher aufgeloest werden."
+    return 1
+  fi
+  case "${existing_ancestor%/}/" in
+    "${root_anchor%/}/"*) ;;
+    *)
+      log "FEHLER: NAS-Zielpfad verlaesst den zulaessigen Zielpfad."
+      return 1
+      ;;
+  esac
+  if (( enforce_mount_device )); then
+    if ! mount_device="$(platform_stat_device "$resolved_mount" 2>/dev/null)" ||
+       ! dest_device="$(platform_stat_device "$existing_ancestor" 2>/dev/null)" ||
+       [[ -z "$mount_device" || "$mount_device" != "$dest_device" ]]; then
+      log "FEHLER: NAS-Zielpfad liegt auf einem anderen Dateisystem als der NAS-Mountpunkt."
+      return 1
+    fi
+  fi
+  return 0
 }
 
 mount_nas_url() {
@@ -3817,6 +4003,11 @@ ensure_nas_destination() {
       RUN_STATE_REASON="destination_permission_denied"
     fi
     log "FEHLER: NAS-Mount ist nicht beschreibbar: $NAS_MOUNT"
+    return 1
+  fi
+
+  if ! validate_nas_destination_paths "$DEST_ROOT"; then
+    RUN_STATE_REASON="nas_configuration_invalid"
     return 1
   fi
 
@@ -4119,6 +4310,8 @@ fi
 
 if ! ensure_backup_target; then
   if [[ "$BACKUP_TRIGGER" == "mount" ]]; then
+    RUN_OUTCOME="skipped"
+    RUN_STATE_REASON="${RUN_STATE_REASON:-mount_target_unavailable}"
     exit 0
   fi
   log "FEHLER: Das konfigurierte Backup-Ziel ist nicht verfuegbar."
@@ -4234,7 +4427,7 @@ if [[ "$NAS_NAME_CODEC_ENABLED" == "1" ]]; then
   done
 fi
 
-if [[ "$ENCRYPTION" == "apfs" ]]; then
+if [[ "$ENCRYPTION" == "apfs" || ( "$BACKUP_TARGET" == "nas" && "$ENCRYPTION" == "none" ) ]]; then
   RCLONE_OPTS+=(--one-file-system)
 fi
 
@@ -4255,6 +4448,7 @@ validate_live_nas_destination() {
   # counts as lost only when it stays unavailable across three checks.
   for attempt in 1 2 3; do
     if nas_mount_is_verified &&
+       validate_nas_destination_paths "$DEST_ROOT" &&
        [[ "$DRY_RUN" == "1" || -w "$NAS_MOUNT" ]]; then
       return 0
     fi
@@ -4296,7 +4490,13 @@ validate_collision_path_components() {
   local path="$1"
   local destination_root current relative component
 
-  [[ "$BACKUP_TARGET" == "apfs" && -n "$BACKUP_VOLUME_UUID" ]] || return 0
+  if [[ "$BACKUP_TARGET" == "nas" ]]; then
+    validate_nas_destination_paths "$path" || return 1
+  elif [[ "$BACKUP_TARGET" == "apfs" && -n "$BACKUP_VOLUME_UUID" ]]; then
+    :
+  else
+    return 0
+  fi
   destination_root="${DEST_ROOT%/}"
   [[ -n "$path" && "$path" == "$destination_root"/* ]] || return 1
   if [[ -L "$DEST_ROOT" ]]; then
@@ -4616,7 +4816,7 @@ archive_source_collisions() {
         if /usr/bin/grep -Eiq \
             'incomplete|(^|[[:space:]])error([ :]|$)|failed to' \
             "$parent_query_errors" 2>/dev/null ||
-           ! parent_id="$(/usr/bin/jq -er \
+           ! parent_id="$(jq -er \
               --arg component "$parent_component" \
               --arg previous "$previous_parent_id" \
               --arg first "$first_component" \
@@ -4691,7 +4891,7 @@ archive_source_collisions() {
     done <"$query_errors"
     if /usr/bin/grep -Eiq 'incomplete|(^|[[:space:]])error([ :]|$)|failed to' \
         "$query_errors" 2>/dev/null ||
-       ! /usr/bin/jq -e \
+       ! jq -e \
           --arg parent "$parent_id" \
           --arg name "$leaf_name" \
           --arg kind "$collision_kind" \
@@ -4760,7 +4960,7 @@ archive_source_collisions() {
       return 1
     fi
     cleanup_temp_file "$query_json" "$query_errors"
-    match_count="$(/usr/bin/jq 'length' "$validated_json" 2>/dev/null || printf '0')"
+    match_count="$(jq 'length' "$validated_json" 2>/dev/null || printf '0')"
     if [[ ! "$match_count" =~ ^[0-9]+$ || "$match_count" -lt 2 ]]; then
       cleanup_temp_file "$validated_json"
       return 1
@@ -4773,7 +4973,7 @@ archive_source_collisions() {
       cleanup_temp_file "$validated_json" "$objects_tsv"
       return 1
     }
-    if ! /usr/bin/jq -er '
+    if ! jq -er '
         .[] | [
           .id, .mimeType, .archiveName,
           (.md5Checksum // "-"), (.size // "-"), (.modifiedTime // "-")
@@ -4907,7 +5107,7 @@ archive_source_collisions() {
           entry_count="$(/usr/bin/find "$object_directory" -mindepth 1 -maxdepth 1 \
             -exec /usr/bin/printf 'x\n' \; 2>/dev/null | /usr/bin/wc -l |
             /usr/bin/tr -d '[:space:]')"
-          recorded_sha256="$(/usr/bin/jq -er \
+          recorded_sha256="$(jq -er \
             --arg id "$object_id" \
             --arg archiveName "$archive_name" \
             --arg modifiedTime "$source_modified_time" '
@@ -5184,7 +5384,7 @@ archive_source_collisions() {
       else
         archive_path=".gdrive-collisions/$scope_hash/objects/$object_key/root"
       fi
-      if ! /usr/bin/jq -ce \
+      if ! jq -ce \
           --arg id "$object_id" \
           --arg objectKey "$object_key" \
           --arg archiveName "$archive_name" \
@@ -5258,7 +5458,7 @@ archive_source_collisions() {
         cleanup_temp_file "$validated_json" "$objects_tsv" "$manifest_objects"
         return 1
       fi
-      if ! /usr/bin/jq -n \
+      if ! jq -n \
           --arg area "$relative_destination" \
           --arg path "$logical_path" \
           --arg collisionKind "$collision_kind" \
@@ -5508,22 +5708,35 @@ copy_one() {
 }
 
 drives_json="$(mktemp "${TMPDIR:-/tmp}/gdrive-shared-drives.XXXXXX")"
-if rclone backend --json drives "${REMOTE}:" >"$drives_json"; then
-  drive_count="$(jq 'length' "$drives_json" 2>/dev/null || printf '0')"
-  log "$drive_count Shared Drive(s) gefunden."
-  COPY_TOTAL=$((2 + drive_count))
+drives_tsv=""
+if rclone backend --json drives "${REMOTE}:" >"$drives_json" &&
+   drive_count="$(jq 'length' "$drives_json" 2>/dev/null)" &&
+   [[ "$drive_count" =~ ^[0-9]+$ ]]; then
+  drives_tsv="$(mktemp "${TMPDIR:-/tmp}/gdrive-shared-drives-tsv.XXXXXX")"
+  if jq -r 'if type != "array" then error("expected array") else .[] | [.id, .name] | @tsv end' "$drives_json" >"$drives_tsv" 2>/dev/null; then
+    log "$drive_count Shared Drive(s) gefunden."
+    COPY_TOTAL=$((2 + drive_count))
 
-  copy_one "My Drive" "${REMOTE}:" "$(backup_destination_for 'My Drive')"
-  copy_one "Shared with me" "${REMOTE}:" "$(backup_destination_for 'Shared with me')" --drive-shared-with-me
+    copy_one "My Drive" "${REMOTE}:" "$(backup_destination_for 'My Drive')"
+    copy_one "Shared with me" "${REMOTE}:" "$(backup_destination_for 'Shared with me')" --drive-shared-with-me
 
-  while IFS=$'\t' read -r drive_id drive_name; do
-    [[ -n "$drive_id" ]] || continue
-    safe="$(safe_name "$drive_name")"
+    while IFS=$'\t' read -r drive_id drive_name; do
+      [[ -n "$drive_id" ]] || continue
+      safe="$(safe_name "$drive_name")"
 
-    copy_one "Shared Drive: $drive_name" "${REMOTE}:" \
-      "$(backup_destination_for "Shared Drives/${safe} (${drive_id})")" \
-      --drive-team-drive "$drive_id"
-  done < <(jq -r '.[] | [.id, .name] | @tsv' "$drives_json")
+      copy_one "Shared Drive: $drive_name" "${REMOTE}:" \
+        "$(backup_destination_for "Shared Drives/${safe} (${drive_id})")" \
+        --drive-team-drive "$drive_id"
+    done <"$drives_tsv"
+  else
+    log "FEHLER: Shared Drives konnten nicht ausgewertet werden."
+    errors=$((errors + 1))
+
+    COPY_TOTAL=2
+    copy_one "My Drive" "${REMOTE}:" "$(backup_destination_for 'My Drive')"
+    copy_one "Shared with me" "${REMOTE}:" "$(backup_destination_for 'Shared with me')" --drive-shared-with-me
+  fi
+  cleanup_temp_file "$drives_tsv"
 else
   log "FEHLER: Shared Drives konnten nicht gelesen werden."
   errors=$((errors + 1))
