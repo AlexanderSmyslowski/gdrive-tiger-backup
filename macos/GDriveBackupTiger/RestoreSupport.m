@@ -1,6 +1,43 @@
 #import "RestoreSupport.h"
 
+#import <CommonCrypto/CommonDigest.h>
+#include <fcntl.h>
 #include <limits.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+static NSString * _Nullable GDTComputeSHA256ForURL(NSURL *url) {
+    if (!url.isFileURL || !url.path.length) {
+        return nil;
+    }
+    int fd = open(url.fileSystemRepresentation, O_RDONLY | O_NOFOLLOW);
+    if (fd < 0) {
+        return nil;
+    }
+    struct stat st;
+    if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) {
+        close(fd);
+        return nil;
+    }
+    CC_SHA256_CTX context;
+    CC_SHA256_Init(&context);
+    uint8_t buffer[64 * 1024];
+    ssize_t bytesRead = 0;
+    while ((bytesRead = read(fd, buffer, sizeof(buffer))) > 0) {
+        CC_SHA256_Update(&context, buffer, (CC_LONG)bytesRead);
+    }
+    close(fd);
+    if (bytesRead < 0) {
+        return nil;
+    }
+    unsigned char digest[CC_SHA256_DIGEST_LENGTH];
+    CC_SHA256_Final(digest, &context);
+    NSMutableString *hex = [NSMutableString stringWithCapacity:CC_SHA256_DIGEST_LENGTH * 2];
+    for (NSUInteger index = 0; index < CC_SHA256_DIGEST_LENGTH; index++) {
+        [hex appendFormat:@"%02x", digest[index]];
+    }
+    return hex;
+}
 
 static NSString *const GDTRestoreErrorDomain = @"com.commcats.gdrivebackup.restore";
 static NSString *const GDTNASNameCodecManifestName = @".gdrive-name-codec";
@@ -712,19 +749,7 @@ static BOOL GDTURLContainsSymlinkBelowRoot(NSURL *url, NSURL *rootURL) {
 }
 
 - (NSString *)sha256ForURL:(NSURL *)url {
-    NSTask *task = [[NSTask alloc] init];
-    task.launchPath = @"/usr/bin/shasum";
-    task.arguments = @[@"-a", @"256", @"--", url.path];
-    NSPipe *pipe = NSPipe.pipe;
-    task.standardOutput = pipe;
-    task.standardError = NSFileHandle.fileHandleWithNullDevice;
-    @try { [task launch]; [task waitUntilExit]; } @catch (NSException *exception) { return nil; }
-    NSString *output = [[NSString alloc] initWithData:[pipe.fileHandleForReading readDataToEndOfFile]
-                                             encoding:NSUTF8StringEncoding] ?: @"";
-    NSString *digest = output.length >= 64 ? [output substringToIndex:64] : @"";
-    NSCharacterSet *hex = [NSCharacterSet characterSetWithCharactersInString:@"0123456789abcdef"];
-    return task.terminationStatus == 0 && digest.length == 64 &&
-        [digest rangeOfCharacterFromSet:hex.invertedSet].location == NSNotFound ? digest : nil;
+    return GDTComputeSHA256ForURL(url);
 }
 
 - (nullable NSDictionary<NSString *, id> *)restoreRemotePath:(NSString *)remotePath
@@ -854,7 +879,8 @@ static BOOL GDTURLContainsSymlinkBelowRoot(NSURL *url, NSURL *rootURL) {
     NSURL *versionsURL = [self.backupRootURL
         URLByAppendingPathComponent:self.versionsSubdirectory
                                                              isDirectory:YES];
-    if (!GDTURLIsSafeDirectory(versionsURL)) {
+    if (!GDTURLIsSafeDirectory(versionsURL) ||
+        GDTURLContainsSymlinkBelowRoot(versionsURL, self.backupRootURL)) {
         return @[];
     }
     NSArray<NSURL *> *items = [self.fileManager contentsOfDirectoryAtURL:versionsURL
@@ -1062,6 +1088,7 @@ static BOOL GDTURLContainsSymlinkBelowRoot(NSURL *url, NSURL *rootURL) {
             relativePath, NO, versionLayers);
         NSURL *sourceURL = [runURL URLByAppendingPathComponent:versionPhysicalPath];
         if (!GDTURLIsSafeRegularFile(sourceURL) ||
+            GDTURLContainsSymlinkBelowRoot(sourceURL, self.backupRootURL) ||
             GDTURLContainsSymlinkBelowRoot(sourceURL, runURL)) {
             continue;
         }
@@ -1100,26 +1127,8 @@ static BOOL GDTURLContainsSymlinkBelowRoot(NSURL *url, NSURL *rootURL) {
 }
 
 - (NSString *)sha256ForURL:(NSURL *)url error:(NSError **)error {
-    NSTask *task = [[NSTask alloc] init];
-    task.launchPath = @"/usr/bin/shasum";
-    task.arguments = @[@"-a", @"256", @"--", url.path];
-    NSPipe *pipe = [NSPipe pipe];
-    task.standardOutput = pipe;
-    task.standardError = [NSFileHandle fileHandleWithNullDevice];
-    @try {
-        [task launch];
-        [task waitUntilExit];
-    } @catch (NSException *exception) {
-        GDTSetRestoreError(error, GDTRestoreErrorIntegrityFailure,
-                           @"The restored file could not be verified.");
-        return nil;
-    }
-    NSData *data = [pipe.fileHandleForReading readDataToEndOfFile];
-    NSString *output = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] ?: @"";
-    NSString *digest = output.length >= 64 ? [output substringToIndex:64] : @"";
-    NSCharacterSet *hex = [NSCharacterSet characterSetWithCharactersInString:@"0123456789abcdef"];
-    if (task.terminationStatus != 0 || digest.length != 64 ||
-        [digest rangeOfCharacterFromSet:hex.invertedSet].location != NSNotFound) {
+    NSString *digest = GDTComputeSHA256ForURL(url);
+    if (digest.length != 64) {
         GDTSetRestoreError(error, GDTRestoreErrorIntegrityFailure,
                            @"The restored file could not be verified.");
         return nil;
@@ -1165,10 +1174,23 @@ static BOOL GDTURLContainsSymlinkBelowRoot(NSURL *url, NSURL *rootURL) {
                                                         name:(NSString *)name
                                               toDirectoryURL:(NSURL *)directoryURL
                                                        error:(NSError **)error {
+    BOOL sourceHasDotSegment = NO;
+    for (NSString *component in sourceURL.path.pathComponents) {
+        if ([component isEqualToString:@"."] || [component isEqualToString:@".."]) {
+            sourceHasDotSegment = YES;
+            break;
+        }
+    }
     NSURL *standardSource = sourceURL;
     NSString *rootPrefix = [self.backupRootURL.path stringByAppendingString:@"/"];
+    NSURL *resolvedSource = standardSource.URLByResolvingSymlinksInPath.URLByStandardizingPath;
+    NSURL *resolvedRoot = self.backupRootURL.URLByResolvingSymlinksInPath.URLByStandardizingPath;
+    NSString *resolvedRootPrefix = [resolvedRoot.path stringByAppendingString:@"/"];
     if (self.backupRootIsSymbolicLink ||
+        !sourceURL.isFileURL ||
+        sourceHasDotSegment ||
         ![standardSource.path hasPrefix:rootPrefix] ||
+        ![resolvedSource.path hasPrefix:resolvedRootPrefix] ||
         GDTURLContainsSymlinkBelowRoot(standardSource, self.backupRootURL) ||
         !GDTURLIsSafeRegularFile(standardSource)) {
         GDTSetRestoreError(error, GDTRestoreErrorUnavailableSource,
@@ -1181,8 +1203,6 @@ static BOOL GDTURLContainsSymlinkBelowRoot(NSURL *url, NSURL *rootURL) {
         return nil;
     }
     NSURL *resolvedDestination = directoryURL.URLByResolvingSymlinksInPath.URLByStandardizingPath;
-    NSURL *resolvedRoot = self.backupRootURL.URLByResolvingSymlinksInPath.URLByStandardizingPath;
-    NSString *resolvedRootPrefix = [resolvedRoot.path stringByAppendingString:@"/"];
     if ([resolvedDestination.path isEqualToString:resolvedRoot.path] ||
         [resolvedDestination.path hasPrefix:resolvedRootPrefix] ||
         !GDTURLIsSafeDirectory(directoryURL) ||

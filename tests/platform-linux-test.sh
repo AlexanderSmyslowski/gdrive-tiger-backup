@@ -54,14 +54,22 @@ test_primitives_match_gnu_tools() {
 }
 
 test_engine_selects_linux_platform() {
-  local output
+  local output status=0 marker="$WORK_DIR/config-exec-marker"
+  printf 'GDRIVE_BACKUP_LANG=en\n' >"$WORK_DIR/init.conf"
+  chmod 660 "$WORK_DIR/init.conf"
+  # Rejecting a group-writable config requires platform_stat_mode from
+  # lib/platform-linux.sh to be loaded before load_config_file runs.
+  HOME="$WORK_DIR" GDRIVE_BACKUP_CONFIG="$WORK_DIR/init.conf" \
+    bash "$ENGINE" --status-json >/dev/null 2>&1 || status=$?
+  chmod 600 "$WORK_DIR/init.conf"
   # shellcheck disable=SC2016
-  printf '%s\n' 'printf "%s|%s" "$GDT_PLATFORM" "$(platform_stat_size "$CONFIG_FILE")"; exit 0' >"$WORK_DIR/init.conf"
-  output="$(GDRIVE_BACKUP_CONFIG="$WORK_DIR/init.conf" bash "$ENGINE" 2>&1)"
-  if [[ "$output" == "linux|$(stat -c '%s' "$WORK_DIR/init.conf")" ]]; then
+  printf 'GDRIVE_BACKUP_LANG=$(touch %s)\n' "$marker" >>"$WORK_DIR/init.conf"
+  output="$(HOME="$WORK_DIR" GDRIVE_BACKUP_CONFIG="$WORK_DIR/init.conf" \
+    bash "$ENGINE" --status-json 2>&1)"
+  if [[ "$status" == "78" && ! -e "$marker" && "$output" == *'"status":'* ]]; then
     pass "engine loads the Linux platform before reading configuration"
   else
-    fail "Linux initialization: $output"
+    fail "Linux initialization (status=$status marker=$([[ -e "$marker" ]] && echo present || echo absent)): $output"
   fi
 }
 

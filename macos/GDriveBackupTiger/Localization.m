@@ -24,6 +24,9 @@ NSString *ConfiguredLanguage(void) {
 }
 
 NSString *T(NSString *language, NSString *key) {
+    static NSDictionary<NSString *, NSDictionary<NSString *, NSString *> *> *tables = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
     NSDictionary<NSString *, NSString *> *de = @{
         @"lastSuccessOn": @"Letztes erfolgreiches Backup auf „%@“",
         @"lastSuccessUnknownVolume": @"Letztes erfolgreiches Backup – Datenträger nicht gespeichert",
@@ -2118,7 +2121,7 @@ NSString *T(NSString *language, NSString *key) {
         @"diagnosticsNotLoaded": @"비활성"
     };
 
-    NSDictionary<NSString *, NSDictionary<NSString *, NSString *> *> *tables = @{
+    tables = @{
         @"de": de,
         @"en": en,
         @"fr": fr,
@@ -2127,7 +2130,8 @@ NSString *T(NSString *language, NSString *key) {
         @"yue": yue,
         @"ko": ko
     };
-    return (tables[language][key] ?: en[key]) ?: key;
+    });
+    return (tables[language][key] ?: tables[@"en"][key]) ?: key;
 }
 
 NSArray<NSString *> *SupportedLanguageCodes(void) {

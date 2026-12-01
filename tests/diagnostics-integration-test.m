@@ -107,6 +107,22 @@ int main(void) {
         }
         Assert(privateWrite,
                @"explicitly saved diagnostics are atomic, exact, and owner-only");
+
+        AppDelegate *realDelegate = [[AppDelegate alloc] init];
+        realDelegate.language = @"en";
+        GDTDiagnosticsView *diagView = [[GDTDiagnosticsView alloc] initWithFrame:NSMakeRect(0, 0, 520, 420)];
+        realDelegate.diagnosticsView = diagView;
+        __weak AppDelegate *weakReal = realDelegate;
+        diagView.refreshHandler = ^{ [weakReal refreshDiagnostics]; };
+        NSUInteger beforeGen = realDelegate.diagnosticsGeneration;
+        NSButton *diagRefreshButton = [diagView valueForKey:@"refreshButton"];
+        [diagRefreshButton performClick:nil];
+        Assert(realDelegate.diagnosticsGeneration == beforeGen + 1 &&
+               realDelegate.diagnosticsRefreshInFlight,
+               @"clicking Refresh in DiagnosticsView triggers AppDelegate refreshDiagnostics instead of deadlocking");
+        realDelegate.diagnosticsGeneration++;
+        realDelegate.diagnosticsRefreshInFlight = NO;
+        diagView.loading = NO;
     }
 
     if (failures > 0) {
