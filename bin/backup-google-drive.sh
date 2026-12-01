@@ -3858,7 +3858,7 @@ validate_nas_destination_paths() {
     return 1
   fi
   case "/${check_path#/}/" in
-    *"//"*|*"/./"*|*"/../"*)
+    *"/./"*|*"/../"*)
       log "FEHLER: NAS-Zielpfad enthaelt unsichere Pfadbestandteile."
       return 1
       ;;
@@ -3900,6 +3900,9 @@ validate_nas_destination_paths() {
     log "FEHLER: NAS-Zielpfad liegt ausserhalb des NAS-Mountpunkts."
     return 1
   fi
+  while [[ "$resolved_dest" == *"//"* ]]; do
+    resolved_dest="${resolved_dest//\/\//\/}"
+  done
   if [[ -L "$resolved_dest" ]] || path_has_existing_symlink_component "$root_anchor" "$resolved_dest"; then
     log "FEHLER: NAS-Zielpfad darf keine symbolisch verknuepfte Pfadkomponente enthalten."
     return 1
