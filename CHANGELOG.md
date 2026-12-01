@@ -1,5 +1,17 @@
 # Changelog
 
+## v2.11.2 - 2026-12-01
+
+Security hardening across the installer, updater, backup engine, and Restore, plus macOS UI bugfixes.
+
+- Security (Mac installer): `postinstall` now verifies user `Library`, `LaunchAgents`, and `Logs` directories against symlinks, drops root privileges to the console user for all user-directory writes, and removes root `chown` calls on user-controlled paths.
+- Security (Mac updater): the privileged installer command now copies the downloaded `.pkg` into a root-owned `0700` staging directory and re-verifies its SHA-256 (and Developer ID signature when configured) as root before running `installer(8)`, closing the TOCTOU window during the password prompt.
+- Security (Engine): replaced `source "$CONFIG_FILE"` with a strict non-executing parser that rejects symlinks and group/world-writable config files and allowlists only persistent data keys; added NAS destination path containment (blocking dot-dot/symlink/cross-device escapes) and `--one-file-system` for plain NAS targets; rejected embedded NAS URL passwords across all schemes and `%3a` encoding.
+- Security (Linux CLI & Mac Restore): fixed a `TMPDIR` quoting hazard in `drive-backup`'s `EXIT` trap, validated `RCLONE_REMOTE` names, hardened `GDTRestoreCopier` / `GDTRestoreCatalog` against dot-segment and symlink traversal, and restricted `openNASInFinder:` to `smb`/`afp`/`nfs` URLs without embedded passwords.
+- Fix (Mac app): fixed the Diagnostics Refresh button deadlock, cleared `overviewLaunchPending` when backups are started from the menu bar while the Overview window is closed, replaced `/usr/bin/shasum` subprocesses in Restore with streaming `CC_SHA256` (`O_NOFOLLOW`) so filenames containing backslashes verify reliably, cleaned up updater polling if the installer exits without a result file, and cached localization tables with `dispatch_once`.
+- Fix (Engine & Linux): closed the run lock file descriptor in `run_with_timeout`, replaced hardcoded `/usr/bin/jq` calls in collision archiving with `jq`, recorded unavailable mount triggers as `skipped`, validated Shared Drives JSON type before iteration, and parsed `findmnt --json` safely on Linux.
+- Automation: added a weekly bundled `rclone`/`jq` update check workflow and automatic Homebrew tap cask syncing on release.
+
 ## v2.11.1 - 2026-11-29
 
 Security fix for connecting Google Drive, and the look is switched from the menus.
