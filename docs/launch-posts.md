@@ -168,7 +168,7 @@ A few design choices I'd love feedback on:
 
 4. Native AppKit + optional Mac OS X 10.4 Tiger mode: It's a lightweight native macOS app (no Electron), plus a Linux CLI/systemd edition with an Omarchy 4 bar widget (https://github.com/AlexanderSmyslowski/omarchy-drive-backup). And because life is short, there's a toggle in the View menu to switch the UI to classic 2005 Tiger Aqua.
 
-One caveat up front: Apple Developer ID verification is still pending, so `v2.11.1` is unsigned for now (SHA-256 checksums + Homebrew tap are in the README).
+One caveat up front: Apple Developer ID verification is still pending, so `v2.11.2` is unsigned for now (SHA-256 checksums + Homebrew tap are in the README).
 
 Repo: https://github.com/AlexanderSmyslowski/gdrive-tiger-backup
 Happy to answer questions about the rclone/SMB/OAuth/AppKit details!
