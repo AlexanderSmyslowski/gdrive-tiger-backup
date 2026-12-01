@@ -180,9 +180,20 @@ replace_config_section() {
 # finished section is written into the real config file directly. The remote
 # is created or switched only after the sign-in has read Drive, and only while
 # holding the engine's run lock, so a running backup cannot write its old token back.
+SIGNIN_DIR=""
+cleanup_signin_dir() {
+  if [[ -n "${SIGNIN_DIR:-}" ]]; then
+    rm -rf -- "$SIGNIN_DIR"
+    SIGNIN_DIR=""
+  fi
+}
+
 connect_google() {
-  local signin_dir signin_conf section config token
+  local signin_conf section config token
   command -v jq >/dev/null || die "jq is missing"
+  if [[ ! "$REMOTE" =~ ^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$ ]]; then
+    die "invalid rclone remote name: $REMOTE"
+  fi
   choose_google_client
   config="$(rclone_config_path)" || die "rclone did not report its configuration file"
   if [[ -f "$config" ]] && head -c 64 "$config" | grep -q 'RCLONE_ENCRYPT'; then
@@ -193,12 +204,11 @@ connect_google() {
   printf '  ssh -L 53682:127.0.0.1:53682 <this machine>\n'
   printf 'and open the link rclone prints.\n'
 
-  signin_dir="$(umask 077; mktemp -d "${TMPDIR:-/tmp}/drive-backup-signin.XXXXXX")" ||
+  SIGNIN_DIR="$(umask 077; mktemp -d "${TMPDIR:-/tmp}/drive-backup-signin.XXXXXX")" ||
     die "could not create a private folder for the sign-in"
-  # shellcheck disable=SC2064 # expand now: the folder name is fixed
-  trap "rm -rf -- '$signin_dir'" EXIT
-  signin_conf="$signin_dir/rclone.conf"
-  section="$signin_dir/section"
+  trap cleanup_signin_dir EXIT
+  signin_conf="$SIGNIN_DIR/rclone.conf"
+  section="$SIGNIN_DIR/section"
   (umask 077 && printf '[signin]\ntype = drive\nclient_id = %s\nclient_secret = %s\nscope = drive.readonly\n' \
     "$GOOGLE_CLIENT_ID" "$GOOGLE_CLIENT_SECRET" >"$signin_conf")
   # "config update" signs in again (config_refresh_token defaults to true) and
@@ -224,7 +234,7 @@ connect_google() {
     die "writing \"$REMOTE:\" to $config failed; it is unchanged"
   fi
   exec 8>&-
-  rm -rf -- "$signin_dir"
+  cleanup_signin_dir
   trap - EXIT
   rclone about "$REMOTE:" >/dev/null 2>&1 || die "saved, but Google Drive could not be read with \"$REMOTE:\""
   printf 'Google Drive connected with your own client.\n'

@@ -203,15 +203,13 @@ SH
 if [[ "${FAKE_JQ_USE_SYSTEM:-0}" == "1" ]]; then
   exec /usr/bin/jq "$@"
 fi
-# The Linux platform file parses findmnt's JSON; give it the real parser.
-case " $* " in
-  *filesystems*|*fstype*) exec /usr/bin/jq "$@" ;;
+# Only stub the empty Shared Drives list when FAKE_JQ_USE_SYSTEM is not set;
+# delegate all other JSON queries (findmnt, collision archiving, status) to real jq.
+case "$*" in
+  "length "*gdrive-shared-drives*) printf '0\n'; exit 0 ;;
+  "-r "*gdrive-shared-drives*) exit 0 ;;
 esac
-case "${1:-}" in
-  length) printf '0\n' ;;
-  -r) exit 0 ;;
-  *) exit 64 ;;
-esac
+exec /usr/bin/jq "$@"
 SH
 
   cat >"$FAKE_BIN/open" <<'SH'
@@ -2414,7 +2412,11 @@ test_external_confirmation_identifies_physical_disk() {
         ! "$detail" =~ disk[0-9]+ &&
         ! "$detail" =~ [[:xdigit:]]{8}-[[:xdigit:]]{4}-[[:xdigit:]]{4}-[[:xdigit:]]{4}-[[:xdigit:]]{12} &&
         "$detail" != *'SECRET-SERIAL'* ]] &&
-     ! /usr/bin/grep -Fxq 'disk88' "$diskutil_log"; then
+     ! /usr/bin/awk -v mount="$mount" '
+       $0 == mount { exit }
+       $0 == "disk88" { found = 1 }
+       END { exit !found }
+     ' "$diskutil_log"; then
     pass "$name"
   else
     fail "$name (exit=$status detail=${detail//$'\n'/,})"
