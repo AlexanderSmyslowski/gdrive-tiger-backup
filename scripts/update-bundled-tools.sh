@@ -25,15 +25,23 @@ fi
 # shellcheck source=packaging/bundled-tools.conf
 source "$CONF"
 
+curl_fetch() {
+  curl -fsSL \
+    --proto '=https' --proto-redir '=https' \
+    --retry 5 --retry-delay 2 --retry-all-errors \
+    --connect-timeout 15 --max-time 60 \
+    "$@"
+}
+
 curl_api() {
   local url="$1"
   if [[ -n "${GH_TOKEN:-}" ]]; then
-    curl -fsSL --retry 3 \
+    curl_fetch \
       -H "Accept: application/vnd.github+json" \
       -H "Authorization: Bearer ${GH_TOKEN}" \
       "$url"
   else
-    curl -fsSL --retry 3 \
+    curl_fetch \
       -H "Accept: application/vnd.github+json" \
       "$url"
   fi
@@ -78,7 +86,7 @@ new_jq_amd64="$JQ_SHA256_AMD64"
 changes=()
 
 if [[ "$latest_rclone" != "$RCLONE_VERSION" ]]; then
-  rclone_sums="$(curl -fsSL --retry 3 "https://downloads.rclone.org/${latest_rclone}/SHA256SUMS")"
+  rclone_sums="$(curl_fetch "https://downloads.rclone.org/${latest_rclone}/SHA256SUMS")"
   new_rclone_arm64="$(extract_sha256 "$rclone_sums" "rclone-${latest_rclone}-osx-arm64.zip")"
   new_rclone_amd64="$(extract_sha256 "$rclone_sums" "rclone-${latest_rclone}-osx-amd64.zip")"
   new_rclone_version="$latest_rclone"
@@ -86,7 +94,7 @@ if [[ "$latest_rclone" != "$RCLONE_VERSION" ]]; then
 fi
 
 if [[ "$latest_jq" != "$JQ_VERSION" ]]; then
-  jq_sums="$(curl -fsSL --retry 3 "https://github.com/jqlang/jq/releases/download/${latest_jq}/sha256sum.txt")"
+  jq_sums="$(curl_fetch "https://github.com/jqlang/jq/releases/download/${latest_jq}/sha256sum.txt")"
   new_jq_arm64="$(extract_sha256 "$jq_sums" "jq-macos-arm64")"
   new_jq_amd64="$(extract_sha256 "$jq_sums" "jq-macos-amd64")"
   new_jq_version="$latest_jq"

@@ -12,7 +12,9 @@ aur_dir="$(cd "$(dirname "$0")" && pwd)"
 version="${1#v}"
 archive="drive-backup-linux-$version.tar.gz"
 release="https://github.com/AlexanderSmyslowski/gdrive-tiger-backup/releases/download/$1"
-if ! checksum="$(curl -fsSL --proto '=https' --proto-redir '=https' "$release/SHA256SUMS.txt" |
+if ! checksum="$(curl -fsSL --proto '=https' --proto-redir '=https' \
+  --retry 5 --retry-delay 2 --retry-all-errors \
+  --connect-timeout 15 --max-time 60 "$release/SHA256SUMS.txt" |
   LC_ALL=C awk -v archive="$archive" '
     $2 == archive || $2 == "*" archive { matches++; hash = $1 }
     END {
