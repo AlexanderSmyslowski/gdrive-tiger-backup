@@ -94,6 +94,7 @@ test: test-retry-countdown test-native-scheduled-backup
 	bash tests/platform-contract-test.sh
 	bash tests/status-output-test.sh
 	bash tests/linux-install-test.sh
+	bash tests/linux-schedule-test.sh
 	bash tests/linux-connect-test.sh
 	bash tests/linux-omarchy-menu-test.sh
 	bash tests/linux-archive-test.sh
@@ -381,6 +382,7 @@ test-engine-portable:
 	bash tests/backup-security-hardening-test.sh
 	bash tests/status-output-test.sh
 	bash tests/linux-install-test.sh
+	bash tests/linux-schedule-test.sh
 	bash tests/linux-connect-test.sh
 	bash tests/linux-omarchy-menu-test.sh
 	bash tests/linux-archive-test.sh

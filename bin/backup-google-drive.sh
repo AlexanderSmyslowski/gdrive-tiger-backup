@@ -391,7 +391,16 @@ RETENTION_PURGE_DAYS="${GDRIVE_BACKUP_RETENTION_PURGE_DAYS-7}"
 RETENTION_QUARANTINE_STAMP=".gdrive-quarantined-at"
 # Abort before copying when the destination has less free space than this.
 MIN_FREE_MB="${GDRIVE_BACKUP_MIN_FREE_MB-1024}"
-SCHEDULE_MODE="$(lowercase "${GDRIVE_BACKUP_SCHEDULE:-manual}")"
+CONFIGURED_SCHEDULE_MODE="$(lowercase "${GDRIVE_BACKUP_SCHEDULE:-manual}")"
+SCHEDULE_MODE="$CONFIGURED_SCHEDULE_MODE"
+LINUX_SCHEDULE_OVERRIDE=""
+read_linux_schedule() {
+  LINUX_SCHEDULE_OVERRIDE="$(linux_saved_backup_schedule "$CONFIG_DIR" || true)"
+  SCHEDULE_MODE="${LINUX_SCHEDULE_OVERRIDE:-$CONFIGURED_SCHEDULE_MODE}"
+}
+if [[ "$GDT_PLATFORM" == "linux" ]]; then
+  read_linux_schedule
+fi
 # A daily schedule opens one window per day at this hour. The launch agent
 # fires hourly; later firings only catch up a window without a success.
 DAILY_WINDOW_HOUR=20
@@ -2554,6 +2563,11 @@ append_run_history() {
 # Paths stay local; nothing here is sent anywhere.
 status_document() {
   local summary_text="" history_text=""
+  local effective_schedule="$SCHEDULE_MODE" schedule_can_change=false
+  if [[ "$GDT_PLATFORM" == "linux" ]]; then
+    read -r effective_schedule schedule_can_change <<<"$(linux_effective_backup_schedule "$SCHEDULE_MODE" "$LINUX_SCHEDULE_OVERRIDE")"
+    [[ -f "$CONFIG_FILE" && ! -L "$CONFIG_FILE" && -O "$CONFIG_FILE" ]] || schedule_can_change=false
+  fi
   if [[ -f "$SUMMARY_STATE_FILE" && ! -L "$SUMMARY_STATE_FILE" ]]; then
     summary_text="$(head -c 65536 "$SUMMARY_STATE_FILE")"
   fi
@@ -2574,7 +2588,8 @@ status_document() {
     progress_text="$(head -c 16384 "$progress_file")"
   fi
   jq -n --arg summary "$summary_text" --arg history "$history_text" \
-        --arg schedule "$SCHEDULE_MODE" --arg paused "${GDRIVE_BACKUP_PAUSED:-0}" \
+        --arg schedule "$effective_schedule" --argjson schedule_can_change "$schedule_can_change" \
+        --arg paused "${GDRIVE_BACKUP_PAUSED:-0}" \
         --arg run_alive "$run_alive" --arg progress "$progress_text" '
     def num: if type == "string" and test("^[0-9]{1,12}$") then tonumber else null end;
     def target_name: if . == "apfs" then "disk" else . end;
@@ -2597,6 +2612,7 @@ status_document() {
               area: $p.label, phase: $p.phase, percent: ($p.percent | num), detail: $p.detail,
               updated_at: ($p.updated_at | num) } end),
         schedule: $schedule,
+        schedule_can_change: $schedule_can_change,
         paused: ($paused == "1"),
         destinations: ($runs | group_by([.target, .destination])
           | map(sort_by(.finished) | {
@@ -4067,6 +4083,12 @@ ensure_backup_target() {
   esac
 }
 
+if [[ "${1:-}" == --set-schedule=* ]]; then
+  [[ "$GDT_PLATFORM" == "linux" && "$#" == "1" ]] || exit 64
+  linux_change_backup_schedule "$CONFIG_DIR" "$LOCK" "${1#*=}" >&8 2>&1
+  exit $?
+fi
+
 DRY_RUN=1
 SETUP_UI=0
 INIT_HISTORY=0
@@ -4237,6 +4259,18 @@ if ! take_run_lock; then
   RUN_OUTCOME="skipped"
   RUN_STATE_REASON="already_running"
   exit 0
+fi
+
+# The timer can queue a firing before the setter acquires the lock. Decide
+# with the mode committed by the last lock holder, not the startup snapshot.
+if [[ "$GDT_PLATFORM" == "linux" && "$DRY_RUN" == "0" &&
+      "$BACKUP_TRIGGER" != "manual" && "$BACKUP_TRIGGER" != "setup" ]]; then
+  read_linux_schedule
+  if [[ "$LINUX_SCHEDULE_OVERRIDE" == "manual" ]]; then
+    RUN_OUTCOME="skipped"
+    RUN_STATE_REASON="schedule_manual"
+    exit 0
+  fi
 fi
 
 if [[ "$BACKUP_TRIGGER" == "schedule" && "$SCHEDULE_MODE" == "daily" &&

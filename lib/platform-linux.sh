@@ -65,6 +65,144 @@ PLATFORM_VOLUMES_ROOT="/media"
 # shellcheck disable=SC2034
 PLATFORM_REQUIRED_TOOLS=(findmnt)
 
+# One user timer controls the Linux installation, regardless of its selected profile.
+linux_saved_backup_schedule() {
+  local path="$1/schedule-mode" mode
+  [[ -f "$path" && ! -L "$path" && -O "$path" ]] || return 1
+  mode="$(head -c 16 "$path")" || return 1
+  case "$mode" in hourly|daily|manual) printf '%s\n' "$mode" ;; *) return 1 ;; esac
+}
+
+linux_backup_timer_state() {
+  local details load="" key value
+  TIMER_ACTIVE=""
+  TIMER_ENABLED=""
+  details="$(systemctl --user show drive-backup.timer \
+    --property=LoadState --property=ActiveState --property=UnitFileState 2>/dev/null)" || return 1
+  while IFS='=' read -r key value; do
+    case "$key" in
+      LoadState) load="$value" ;;
+      ActiveState) TIMER_ACTIVE="$value" ;;
+      UnitFileState) TIMER_ENABLED="$value" ;;
+    esac
+  done <<<"$details"
+  [[ "$load" == "loaded" &&
+     ( "$TIMER_ACTIVE" == "active" || "$TIMER_ACTIVE" == "inactive" ) &&
+     ( "$TIMER_ENABLED" == "enabled" || "$TIMER_ENABLED" == "disabled" ) ]]
+}
+
+linux_effective_backup_schedule() {
+  local stored="$1" explicit="$2"
+  if ! linux_backup_timer_state; then
+    printf 'unknown false\n'
+  elif [[ "$explicit" == "manual" ]]; then
+    printf 'manual true\n'
+  elif [[ "$TIMER_ACTIVE" != "active" ]]; then
+    if [[ "$stored" == "daily" || "$stored" == "hourly" ]]; then
+      printf 'off true\n'
+    else
+      printf 'manual true\n'
+    fi
+  elif [[ "$stored" == "daily" ]]; then
+    printf 'daily true\n'
+  else
+    # Legacy manual profiles never filtered hourly systemd firings.
+    printf 'hourly true\n'
+  fi
+}
+
+linux_restore_backup_timer() {
+  local active="$1" enabled="$2"
+  case "$enabled" in
+    enabled) systemctl --user enable drive-backup.timer >/dev/null || return ;;
+    disabled) systemctl --user disable drive-backup.timer >/dev/null || return ;;
+  esac
+  case "$active" in
+    active) systemctl --user start drive-backup.timer ;;
+    inactive) systemctl --user stop drive-backup.timer ;;
+  esac
+}
+
+linux_write_backup_schedule() {
+  local mode="$1" file="$2" temporary
+  temporary="$(mktemp "${file%/*}/.schedule-mode.XXXXXX")" || return 1
+  printf '%s\n' "$mode" >"$temporary" && mv -f -- "$temporary" "$file"
+}
+
+linux_change_backup_schedule() (
+  local config="$1" lock="$2" mode="$3"
+  local previous_active previous_enabled previous_mode="" operation active enabled file pending path
+  case "$mode" in
+    manual) operation=disable; active=inactive; enabled=disabled ;;
+    hourly|daily) operation=enable; active=active; enabled=enabled ;;
+    *) printf '%s\n' 'Choose manual, hourly, or daily.' >&2; return 64 ;;
+  esac
+  if [[ ! -d "$config" || -L "$config" || ! -O "$config" ||
+        ( ! -f "$config/config" && ! -f "$config/active-profile" ) ]]; then
+    printf '%s\n' 'Set up Drive Backup before changing its schedule.' >&2
+    return 1
+  fi
+  umask 077
+  if [[ -L "$lock" || ( -e "$lock" && ( ! -f "$lock" || ! -O "$lock" ) ) ]] ||
+      ! exec 9>>"$lock" || ! flock -n 9; then
+    printf '%s\n' 'Could not lock the backup. Try again after the current run finishes.' >&2
+    return 1
+  fi
+  if ! linux_backup_timer_state; then
+    printf '%s\n' 'The systemd user timer is unavailable.' >&2
+    return 1
+  fi
+  previous_active="$TIMER_ACTIVE"
+  previous_enabled="$TIMER_ENABLED"
+  file="$config/schedule-mode"
+  pending="$config/.schedule-mode.pending"
+  for path in "$file" "$pending"; do
+    if [[ -L "$path" || ( -e "$path" && ( ! -f "$path" || ! -O "$path" ) ) ]]; then
+      printf '%s\n' 'The schedule path is not an owned regular file.' >&2
+      return 1
+    fi
+  done
+  if [[ -e "$file" ]]; then
+    previous_mode="$(linux_saved_backup_schedule "$config")" || {
+      printf '%s\n' 'The saved schedule is invalid.' >&2
+      return 1
+    }
+  fi
+
+  restore_schedule() {
+    local mode_restored=0
+    if [[ -n "$previous_mode" ]]; then
+      linux_write_backup_schedule "$previous_mode" "$file" && mode_restored=1
+    else
+      mv -f -- "$file" "$pending" && mode_restored=1
+    fi
+    if linux_restore_backup_timer "$previous_active" "$previous_enabled" &&
+        linux_backup_timer_state &&
+        [[ "$mode_restored" == "1" && "$TIMER_ACTIVE" == "$previous_active" &&
+           "$TIMER_ENABLED" == "$previous_enabled" ]]; then
+      printf '%s\n' 'Could not change the schedule. The previous schedule was restored.' >&2
+    else
+      printf '%s\n' 'Could not change or restore the schedule. Check the current timer status.' >&2
+    fi
+  }
+
+  # Save the requested mode before enabling or disabling the timer. If the
+  # process is lost abruptly, queued jobs still respect manual and a stopped
+  # timer is shown as off until the user reapplies an automatic choice.
+  linux_write_backup_schedule "$mode" "$file" || return 1
+  trap 'trap "" HUP INT TERM; restore_schedule; exit 1' HUP INT TERM
+  if systemctl --user "$operation" --now drive-backup.timer >/dev/null &&
+      linux_backup_timer_state &&
+      [[ "$TIMER_ACTIVE" == "$active" && "$TIMER_ENABLED" == "$enabled" ]]; then
+    trap - HUP INT TERM
+    printf 'Backup schedule saved: %s\n' "$mode"
+    return 0
+  fi
+  trap '' HUP INT TERM
+  restore_schedule
+  return 1
+)
+
 platform_home_directory() {
   getent passwd "$(id -un)" 2>/dev/null | awk -F: '{print $6}'
 }

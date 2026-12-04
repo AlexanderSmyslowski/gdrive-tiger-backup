@@ -33,8 +33,17 @@ EOS
     "$((now - 200000))" "$((now - 201000))"
 } >"$history"
 
+# Exercise the packaged Linux timer without accessing the host's systemd.
+mkdir "$WORK/bin"
+cat >"$WORK/bin/systemctl" <<'SH'
+#!/bin/bash
+printf '%s\n' 'LoadState=loaded' 'ActiveState=active' 'UnitFileState=enabled'
+SH
+chmod +x "$WORK/bin/systemctl"
+
 run_engine() {
   env HOME="$WORK/home" GDRIVE_BACKUP_CONFIG=/dev/null GDRIVE_BACKUP_SCHEDULE=daily \
+    GDRIVE_BACKUP_PATH="$WORK/bin:$PATH" \
     GDRIVE_BACKUP_SUMMARY_STATE_FILE="$summary" GDRIVE_BACKUP_HISTORY_FILE="$history" \
     GDRIVE_BACKUP_LOG="$WORK/backup.log" GDRIVE_BACKUP_LOCK="$WORK/backup.lock" \
     /bin/bash "$ENGINE" "$@"

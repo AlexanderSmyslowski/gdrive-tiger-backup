@@ -126,6 +126,9 @@ On a machine without a browser, connect over SSH from your computer with
 ```text
 drive-backup status          last run, last success, every destination
 drive-backup status --json   the same for scripts
+drive-backup schedule hourly   run every hour
+drive-backup schedule daily    run once from 20:00; retry missed runs
+drive-backup schedule manual   turn off automatic backups
 drive-backup check           dry run: show what would be copied
 drive-backup run             back up now
 drive-backup log             follow the backup log
@@ -134,10 +137,14 @@ drive-backup omarchy-menu    add a Drive Backup submenu to the Omarchy menu
 drive-backup agent           let your AI agent guide you through the setup
 ```
 
-The timer starts the engine every hour. From 20:00 it backs up once a day;
-later starts only catch up a missed or failed day and otherwise return at
-once. Notifications appear for the first failure and when backups work again,
-not for every hourly retry.
+Use **Change schedule** in the Omarchy panel or the command above. Changing
+the schedule keeps your Google connection, destination and history. The status
+reflects the timer's current state. A legacy `manual` setting with an active
+timer is shown as `hourly`, which is how that installation actually runs.
+
+Daily mode uses hourly wakeups to catch up a missed or failed run from 20:00.
+Hourly mode runs at each wakeup. Manual mode turns the timer off and keeps
+**Back up now** available.
 
 Files:
 
