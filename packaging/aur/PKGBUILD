@@ -2,7 +2,7 @@
 # makepkg reads the metadata and supplies srcdir and pkgdir.
 # shellcheck disable=SC2034,SC2154
 pkgname=drive-backup
-pkgver=2.11.2
+pkgver=2.11.3
 pkgrel=1
 pkgdesc='Read-only Google Drive backups to a mounted disk or network share'
 arch=('any')
@@ -11,7 +11,7 @@ license=('MIT')
 depends=('bash' 'rclone' 'jq' 'util-linux' 'diffutils')
 optdepends=('libnotify: desktop notifications')
 source=("$url/releases/download/v$pkgver/drive-backup-linux-$pkgver.tar.gz")
-sha256sums=('0cb4e65cc4b2170492e039b7858548e341c95eb366c78e2c1bc94c98882072c6')
+sha256sums=('1c9fee6c5adb7ab9605be42941d48ac08b329ef20ee5fc5e7236048796211ca1')
 
 package() {
   cd "$srcdir/drive-backup-$pkgver" || return 1
