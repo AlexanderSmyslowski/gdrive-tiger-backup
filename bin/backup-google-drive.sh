@@ -4620,6 +4620,7 @@ archive_source_collisions() {
   local existing_is_current old_destination old_destination_parent
   local old_destination_moved=0 replacement_root
   local verification_report verification_status folder_backup_dir
+  local catchup_attempt max_catchup_attempts
   local manifest_objects manifest_path manifest_temp generated_at archive_path
   local archive_destination_untrusted=0
   local option uses_shared_with_me=0 shared_root=0 provider_root=0
@@ -5333,38 +5334,82 @@ archive_source_collisions() {
           cleanup_temp_file "$validated_json" "$objects_tsv" "$manifest_objects"
           return 1
         }
-        if ! validate_collision_archive_write_boundary \
-            "$archive_root" "$groups_root" "$objects_root" \
-            "$manifest_path" "$object_directory" "$object_destination" \
-            "$folder_backup_dir"; then
-          cleanup_temp_file "$verification_report" "$validated_json" \
-            "$objects_tsv" "$manifest_objects"
-          return 1
-        fi
-        verification_status=0
-        run_rclone_with_progress "$label (ID-Pruefung)" "$phase" \
-          rclone copy "$source" "$object_destination" \
-          --drive-root-folder-id "$object_id" "${id_source_options[@]}" \
-          "${RCLONE_OPTS[@]}" --dry-run --retries 1 \
-          --combined "$verification_report" || verification_status=$?
-        if ! validate_collision_archive_write_boundary \
-            "$archive_root" "$groups_root" "$objects_root" \
-            "$manifest_path" "$object_directory" "$object_destination" \
-            "$folder_backup_dir"; then
-          cleanup_temp_file "$verification_report" "$validated_json" \
-            "$objects_tsv" "$manifest_objects"
-          return 1
-        fi
-        nested_report="$LAST_RCLONE_COLLISION_REPORT"
-        LAST_RCLONE_COLLISION_REPORT=""
-        cleanup_temp_file "$nested_report"
-        if [[ "$verification_status" != "0" ]] ||
-           /usr/bin/grep -Eq '^[+*!][[:space:]]' "$verification_report" 2>/dev/null; then
+        catchup_attempt=0
+        max_catchup_attempts=2
+        while :; do
+          if ! validate_collision_archive_write_boundary \
+              "$archive_root" "$groups_root" "$objects_root" \
+              "$manifest_path" "$object_directory" "$object_destination" \
+              "$folder_backup_dir"; then
+            cleanup_temp_file "$verification_report" "$validated_json" \
+              "$objects_tsv" "$manifest_objects"
+            return 1
+          fi
+          : >"$verification_report"
+          verification_status=0
+          run_rclone_with_progress "$label (ID-Pruefung)" "$phase" \
+            rclone copy "$source" "$object_destination" \
+            --drive-root-folder-id "$object_id" "${id_source_options[@]}" \
+            "${RCLONE_OPTS[@]}" --dry-run --retries 1 \
+            --combined "$verification_report" || verification_status=$?
+          if ! validate_collision_archive_write_boundary \
+              "$archive_root" "$groups_root" "$objects_root" \
+              "$manifest_path" "$object_directory" "$object_destination" \
+              "$folder_backup_dir"; then
+            cleanup_temp_file "$verification_report" "$validated_json" \
+              "$objects_tsv" "$manifest_objects"
+            return 1
+          fi
+          nested_report="$LAST_RCLONE_COLLISION_REPORT"
+          LAST_RCLONE_COLLISION_REPORT=""
+          cleanup_temp_file "$nested_report"
+          if [[ "$verification_status" == "0" ]] &&
+             ! /usr/bin/grep -Eq '^[+*!][[:space:]]' "$verification_report" 2>/dev/null; then
+            break
+          fi
+          if [[ "$verification_status" == "0" &&
+                "$catchup_attempt" -lt "$max_catchup_attempts" ]] &&
+             /usr/bin/grep -Eq '^[+*][[:space:]]' "$verification_report" 2>/dev/null &&
+             ! /usr/bin/grep -Eq '^![[:space:]]' "$verification_report" 2>/dev/null; then
+            catchup_attempt=$((catchup_attempt + 1))
+            log "Drive-Ordner hat sich waehrend des Kopierens geaendert; starte Nachkopier-Lauf ($catchup_attempt/$max_catchup_attempts)."
+            if ! validate_collision_archive_write_boundary \
+                "$archive_root" "$groups_root" "$objects_root" \
+                "$manifest_path" "$object_directory" "$object_destination" \
+                "$folder_backup_dir"; then
+              cleanup_temp_file "$verification_report" "$validated_json" \
+                "$objects_tsv" "$manifest_objects"
+              return 1
+            fi
+            copy_status=0
+            run_rclone_with_progress "$label (ID-Archiv Nachkopie $catchup_attempt/$max_catchup_attempts)" "$phase" \
+              rclone copy "$source" "$object_destination" \
+              "${folder_options[@]}" "${id_source_options[@]}" \
+              "${RCLONE_OPTS[@]}" || copy_status=$?
+            if ! validate_collision_archive_write_boundary \
+                "$archive_root" "$groups_root" "$objects_root" \
+                "$manifest_path" "$object_directory" "$object_destination" \
+                "$folder_backup_dir"; then
+              cleanup_temp_file "$verification_report" "$validated_json" \
+                "$objects_tsv" "$manifest_objects"
+              return 1
+            fi
+            nested_report="$LAST_RCLONE_COLLISION_REPORT"
+            LAST_RCLONE_COLLISION_REPORT=""
+            cleanup_temp_file "$nested_report"
+            if [[ "$copy_status" != "0" ]]; then
+              cleanup_temp_file "$verification_report" "$validated_json" \
+                "$objects_tsv" "$manifest_objects"
+              log "FEHLER: Eine gleichnamige Drive-ID konnte nicht separat gesichert werden."
+              return 1
+            fi
+            continue
+          fi
           cleanup_temp_file "$verification_report" "$validated_json" \
             "$objects_tsv" "$manifest_objects"
           log "FEHLER: Das ID-Archiv eines Drive-Ordners ist nach dem Kopieren nicht vollstaendig."
           return 1
-        fi
+        done
         cleanup_temp_file "$verification_report"
       fi
 
