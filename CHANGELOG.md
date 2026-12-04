@@ -1,5 +1,12 @@
 # Changelog
 
+## v2.11.3 - 2026-12-04
+
+Resilience fixes for Drive-ID collision archiving and release/CI downloads.
+
+- Fix (Engine): when a duplicate Google Drive folder changes while its Drive-ID archive copy is running, the post-copy verification now performs up to two bounded incremental catch-up copy and re-verification passes (re-checking all write boundaries before and after each pass) instead of failing the backup on the first mismatch; verification errors (`!`) and persistent missing files still fail closed without publishing a manifest.
+- Fix (Build & CI): hardened `curl` downloads in `scripts/fetch-bundled-tools.sh`, `scripts/update-bundled-tools.sh`, and `packaging/aur/update-pkgbuild.sh` with `--retry 5 --retry-delay 2 --retry-all-errors`, bounded timeouts, and HTTPS-only protocol enforcement so transient HTTP 502 / `CURLE_RECV_ERROR` glitches retry cleanly.
+
 ## v2.11.2 - 2026-12-01
 
 Security hardening across the installer, updater, backup engine, and Restore, plus macOS UI bugfixes.
