@@ -144,7 +144,14 @@ case "${1:-}" in
     previous=""
     for argument in "$@"; do
       if [[ "$previous" == "--combined" ]]; then
-        printf '%s\n' "${FAKE_RCLONE_ARCHIVE_VERIFY_REPORT:-= verified}" >"$argument"
+        if [[ -n "${FAKE_RCLONE_ARCHIVE_VERIFY_FIRST_REPORT:-}" &&
+              -n "${FAKE_RCLONE_ARCHIVE_VERIFY_STATE_FILE:-}" &&
+              ! -e "$FAKE_RCLONE_ARCHIVE_VERIFY_STATE_FILE" ]]; then
+          : >"$FAKE_RCLONE_ARCHIVE_VERIFY_STATE_FILE"
+          printf '%s\n' "$FAKE_RCLONE_ARCHIVE_VERIFY_FIRST_REPORT" >"$argument"
+        else
+          printf '%s\n' "${FAKE_RCLONE_ARCHIVE_VERIFY_REPORT:-= verified}" >"$argument"
+        fi
       fi
       previous="$argument"
     done
@@ -1905,6 +1912,65 @@ test_folder_archive_still_rejects_missing_contents() {
   fi
 }
 
+test_folder_archive_catches_up_when_source_changes_during_copy() {
+  local name="duplicate folder archive runs a catch-up pass when source changes during copy"
+  local status summary manifest_count args_file state_file verify_calls
+  prepare_test_environment
+  args_file="$TEST_HOME/rclone-args"
+  state_file="$TEST_HOME/verify-once"
+
+  FAKE_RCLONE_ARGS_FILE="$args_file" \
+    FAKE_RCLONE_COPY_OUTPUT='NOTICE: EventOS deletion journal: Duplicate directory found in source - ignoring' \
+    FAKE_RCLONE_COLLISION_QUERY_JSON='[
+      {"id":"folder-id-a","name":"EventOS deletion journal","mimeType":"application/vnd.google-apps.folder","parents":["parent-id"]},
+      {"id":"folder-id-b","name":"EventOS deletion journal","mimeType":"application/vnd.google-apps.folder","parents":["parent-id"]}
+    ]' \
+    FAKE_RCLONE_ARCHIVE_VERIFY_FIRST_REPORT='+ index-accepted-0000000000000483.json' \
+    FAKE_RCLONE_ARCHIVE_VERIFY_STATE_FILE="$state_file" \
+    run_backup
+  status=$?
+  summary="$(cat "$SUMMARY_STATE_FILE" 2>/dev/null || true)"
+  manifest_count="$(find "$NAS_MOUNT/backup/.gdrive-collisions" -type f \
+    -path '*/groups/*.json' 2>/dev/null | wc -l | tr -d '[:space:]')"
+  verify_calls="$(grep -c -- '^--combined$' "$args_file" 2>/dev/null || printf '0')"
+  # 2 scopes (My Drive + Shared with me) * 2 folders = 4 baseline verifications,
+  # plus 1 extra verification after the catch-up copy for the first folder = 5.
+  if [[ "$status" == "0" && "$summary" == *$'status=success\n'* &&
+        "$manifest_count" == "2" && "$verify_calls" == "5" ]]; then
+    pass "$name"
+  else
+    fail "$name (exit=$status manifests=$manifest_count verify_calls=$verify_calls)"
+  fi
+}
+
+test_folder_archive_does_not_retry_verification_errors() {
+  local name="duplicate folder archive fails immediately on verification errors without catch-up retry"
+  local status summary manifest_count args_file verify_calls
+  prepare_test_environment
+  args_file="$TEST_HOME/rclone-args"
+
+  FAKE_RCLONE_ARGS_FILE="$args_file" \
+    FAKE_RCLONE_COPY_OUTPUT='NOTICE: Contents: Duplicate directory found in source - ignoring' \
+    FAKE_RCLONE_COLLISION_QUERY_JSON='[
+      {"id":"folder-id-a","name":"Contents","mimeType":"application/vnd.google-apps.folder","parents":["parent-id"]},
+      {"id":"folder-id-b","name":"Contents","mimeType":"application/vnd.google-apps.folder","parents":["parent-id"]}
+    ]' \
+    FAKE_RCLONE_ARCHIVE_VERIFY_REPORT='! broken.json' \
+    run_backup
+  status=$?
+  summary="$(cat "$SUMMARY_STATE_FILE" 2>/dev/null || true)"
+  manifest_count="$(find "$NAS_MOUNT/backup/.gdrive-collisions" -type f \
+    -path '*/groups/*.json' 2>/dev/null | wc -l | tr -d '[:space:]')"
+  verify_calls="$(grep -c -- '^--combined$' "$args_file" 2>/dev/null || printf '0')"
+  # Fails on the first folder in each of the 2 scopes (My Drive + Shared with me) = 2 calls.
+  if [[ "$status" == "1" && "$summary" == *$'reason=source_name_collision\n'* &&
+        "$manifest_count" == "0" && "$verify_calls" == "2" ]]; then
+    pass "$name"
+  else
+    fail "$name (exit=$status manifests=$manifest_count verify_calls=$verify_calls)"
+  fi
+}
+
 test_folder_archive_rejects_unsafe_root_before_writing() {
   local kind scope label object directory status args_file
   for kind in symlink file; do
@@ -3301,6 +3367,8 @@ test_unparsed_exact_collision_cannot_hide_behind_valid_group
 test_folder_archive_requires_a_materialized_root
 test_empty_duplicate_folders_preserve_separate_archive_roots
 test_folder_archive_still_rejects_missing_contents
+test_folder_archive_catches_up_when_source_changes_during_copy
+test_folder_archive_does_not_retry_verification_errors
 test_folder_archive_rejects_unsafe_root_before_writing
 test_empty_folder_dry_run_does_not_create_archive_roots
 test_google_workspace_duplicates_use_exported_names
