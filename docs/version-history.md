@@ -48,12 +48,13 @@ records are restored transparently as historical source milestones.
 | v2.10.0 | 43 | tag `v2.10.0` | Own Google OAuth client set up from the app; previous release |
 | v2.11.0 | 44 | tag `v2.11.0` | Modern and Tiger appearance; Drive Backup for Linux and Omarchy; previous release |
 | v2.11.1 | 45 | tag `v2.11.1` | Client secret and token kept out of rclone command lines (Mac and Linux); appearance in Settings and menus; previous release |
-| v2.11.2 | 46 | tag `v2.11.2` | Security hardening (postinstall, updater TOCTOU, non-executing config parser, NAS containment, Restore) and macOS UI bugfixes; current release |
+| v2.11.2 | 46 | tag `v2.11.2` | Security hardening (postinstall, updater TOCTOU, non-executing config parser, NAS containment, Restore) and macOS UI bugfixes; previous release |
+| v2.11.3 | 47 | tag `v2.11.3` | Catch-up retries for actively changing duplicate Drive folders and hardened curl retries in build/release scripts; current release |
 
 No retrospectively built installer is presented as an original historical artifact.
 Retrospective release pages expose GitHub's source archives and state
 their later publication date. The v2.4.3, v2.4.4, and v2.4.5 installers are built and verified from their exact tags:
-v2.4.3 during the transparent publication repair, v2.4.4 as its tested successor, and v2.4.5 as v2.4.6's predecessor. v2.11.2 is the current release.
+v2.4.3 during the transparent publication repair, v2.4.4 as its tested successor, and v2.4.5 as v2.4.6's predecessor. v2.11.3 is the current release.
 
 Future version tags trigger the release workflow. It refuses a tag that does
 not match the app version, positive build number, README, and dated changelog
