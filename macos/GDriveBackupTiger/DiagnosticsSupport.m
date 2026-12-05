@@ -1,5 +1,20 @@
 #import "DiagnosticsSupport.h"
 
+NSSet<NSString *> *GDTSafeFailureReasons(void) {
+    static NSSet<NSString *> *reasons = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        reasons = [NSSet setWithArray:@[
+            @"destination_permission_denied",
+            @"macos_privacy_permission_missing",
+            @"nas_connection_lost",
+            @"nas_mount_unavailable",
+            @"nas_mount_not_ready"
+        ]];
+    });
+    return reasons;
+}
+
 static NSString *GDTAllowedString(id value, NSSet<NSString *> *allowed) {
     return [value isKindOfClass:NSString.class] && [allowed containsObject:value]
         ? value : @"unknown";
@@ -88,14 +103,7 @@ static NSDictionary<NSString *, id> *GDTHealthRow(NSDictionary<NSString *, id> *
                 lastRun[key] = value;
             }
         }
-        NSString *reason = GDTAllowedString(summary[@"reason"],
-            [NSSet setWithArray:@[
-                @"destination_permission_denied",
-                @"macos_privacy_permission_missing",
-                @"nas_connection_lost",
-                @"nas_mount_unavailable",
-                @"nas_mount_not_ready"
-            ]]);
+        NSString *reason = GDTAllowedString(summary[@"reason"], GDTSafeFailureReasons());
         if (![reason isEqualToString:@"unknown"]) {
             lastRun[@"reason"] = reason;
         }
@@ -226,14 +234,7 @@ static NSDictionary<NSString *, id> *GDTHealthRow(NSDictionary<NSString *, id> *
         @"exit_code": GDTValidatedPattern(lastRun[@"exit_code"], @"^[0-9]+$"),
         @"trigger": GDTAllowedString(lastRun[@"trigger"],
             [NSSet setWithArray:@[@"manual", @"setup", @"schedule", @"schedule-retry", @"mount"]]),
-        @"reason": GDTAllowedString(lastRun[@"reason"],
-            [NSSet setWithArray:@[
-                @"destination_permission_denied",
-                @"macos_privacy_permission_missing",
-                @"nas_connection_lost",
-                @"nas_mount_unavailable",
-                @"nas_mount_not_ready"
-            ]])
+        @"reason": GDTAllowedString(lastRun[@"reason"], GDTSafeFailureReasons())
     };
     for (NSString *key in @[@"started_at", @"finished_at", @"exit_code", @"trigger", @"reason"]) {
         NSString *value = safeLastValues[key];

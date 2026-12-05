@@ -2,6 +2,8 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+FOUNDATION_EXPORT NSSet<NSString *> *GDTSafeFailureReasons(void);
+
 @interface GDTDiagnosticsBuilder : NSObject
 
 + (NSDictionary<NSString *, id> *)snapshotForConfig:(NSDictionary<NSString *, NSString *> *)config

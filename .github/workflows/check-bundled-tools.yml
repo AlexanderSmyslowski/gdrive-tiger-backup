@@ -52,6 +52,7 @@ jobs:
           fi
 
           git commit -m "chore: update bundled tools (${SUMMARY})"
+          git fetch origin "+refs/heads/$branch:refs/remotes/origin/$branch" 2>/dev/null || true
           git push --force-with-lease origin "$branch"
 
           body="$(cat <<EOF

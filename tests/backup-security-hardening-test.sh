@@ -327,6 +327,20 @@ SH
     MACOS_NAS_MOUNT_IDENTITY=""
     FAKE_SRC="//user@nas.local/Backups" nas_mount_is_verified || exit 11
 
+    # Bonjour ._smb._tcp + trailing dot + percent-encoded umlauts + host-only URL
+    NAS_URL="smb://WDMyCloudEX2100.local/alexander"
+    MACOS_NAS_MOUNT_IDENTITY=""
+    FAKE_SRC="//smyslowski@WDMyCloudEX2100._smb._tcp.local./alexander" nas_mount_is_verified || exit 16
+
+    NAS_URL="smb://nas.local/Büro Sicherung"
+    MACOS_NAS_MOUNT_IDENTITY=""
+    FAKE_SRC="//user@nas.local/B%C3%BCro%20Sicherung" nas_mount_is_verified || exit 17
+
+    NAS_URL="smb://WDMyCloudEX2100.local"
+    MACOS_NAS_MOUNT_IDENTITY=""
+    FAKE_SRC="//smyslowski@WDMyCloudEX2100._smb._tcp.local./alexander" nas_mount_is_verified || exit 18
+
+    NAS_URL="smb://nas.local/Backups"
     MACOS_NAS_MOUNT_IDENTITY=""
     if FAKE_SRC="//user@nas.local/OtherShare" nas_mount_is_verified; then exit 12; fi
 
