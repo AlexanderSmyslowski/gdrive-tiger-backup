@@ -311,7 +311,9 @@ resolve_configured_apfs_volume() {
     log "FEHLER: Der konfigurierte Zielpfad darf kein symbolischer Link sein."
     return 69
   fi
-  if [[ ! "$BACKUP_VOLUME_UUID" =~ ^[[:xdigit:]]{8}-[[:xdigit:]]{4}-[[:xdigit:]]{4}-[[:xdigit:]]{4}-[[:xdigit:]]{12}$ ]]; then
+  if [[ ! "$BACKUP_VOLUME_UUID" =~ ^[[:xdigit:]]{4,36}$ &&
+        ! "$BACKUP_VOLUME_UUID" =~ ^[[:xdigit:]]{4}-[[:xdigit:]]{4}$ &&
+        ! "$BACKUP_VOLUME_UUID" =~ ^[[:xdigit:]]{8}-[[:xdigit:]]{4}-[[:xdigit:]]{4}-[[:xdigit:]]{4}-[[:xdigit:]]{12}$ ]]; then
     log "FEHLER: GDRIVE_BACKUP_VOLUME_UUID ist keine gueltige Dateisystem-UUID."
     return 64
   fi

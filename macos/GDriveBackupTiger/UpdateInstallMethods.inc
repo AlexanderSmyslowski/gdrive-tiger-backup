@@ -198,7 +198,7 @@ static NSTimeInterval const GDTUpdateCheckInterval = 24.0 * 60.0 * 60.0;
         @" & \"; stage=$(/usr/bin/mktemp -d /private/tmp/gdrive-update-stage.XXXXXX);"
         @" cleanup() { /bin/rm -rf \\\"$stage\\\"; }; trap cleanup EXIT;"
         @" /bin/chmod 700 \\\"$stage\\\";"
-        @" [ ! -L \\\"$pkg\\\" ] && [ -f \\\"$pkg\\\" ];"
+        @" if [ -L \\\"$pkg\\\" ] || [ ! -f \\\"$pkg\\\" ]; then exit 1; fi;"
         @" /bin/cp -p \\\"$pkg\\\" \\\"$stage/update.pkg\\\";"
         @" actual=$(/usr/bin/shasum -a 256 -- \\\"$stage/update.pkg\\\"); actual=${actual%% *};"
         @" [ \\\"$actual\\\" = \\\"$expected\\\" ];"

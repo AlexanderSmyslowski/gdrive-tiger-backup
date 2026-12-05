@@ -351,8 +351,10 @@ setup() {
   [[ "$destination" == /* ]] || die "please give an absolute path"
   parent="$destination"
   while [[ ! -d "$parent" ]]; do parent="$(dirname "$parent")"; done
-  mount="$(findmnt -rn --target "$parent" -o TARGET | head -n 1)"
-  fstype="$(findmnt -rn --target "$parent" -o FSTYPE | head -n 1)"
+  local findmnt_json
+  findmnt_json="$(findmnt --json --target "$parent" -o TARGET,FSTYPE,UUID 2>/dev/null || true)"
+  mount="$(jq -r '.filesystems[0].target // empty' <<<"$findmnt_json" 2>/dev/null || true)"
+  fstype="$(jq -r '.filesystems[0].fstype // empty' <<<"$findmnt_json" 2>/dev/null || true)"
   [[ -n "$mount" && "$mount" != "/" ]] ||
     die "$destination is not on a separate disk or share; a backup on the system disk does not protect against disk failure"
   mkdir -p "$destination"
@@ -366,8 +368,13 @@ setup() {
       printf 'Destination: network share %s (%s), folder %s\n' "$mount" "$fstype" "$subdir"
       ;;
     *)
-      uuid="$(findmnt -rn --target "$mount" -o UUID | head -n 1)"
+      uuid="$(jq -r '.filesystems[0].uuid // empty' <<<"$findmnt_json" 2>/dev/null || true)"
       [[ -n "$uuid" ]] || die "the disk at $mount has no filesystem UUID; the backup identifies its disk by UUID"
+      if [[ ! "$uuid" =~ ^[[:xdigit:]]{4,36}$ &&
+            ! "$uuid" =~ ^[[:xdigit:]]{4}-[[:xdigit:]]{4}$ &&
+            ! "$uuid" =~ ^[[:xdigit:]]{8}-[[:xdigit:]]{4}-[[:xdigit:]]{4}-[[:xdigit:]]{4}-[[:xdigit:]]{12}$ ]]; then
+        die "the disk at $mount has an unsupported filesystem UUID format: $uuid"
+      fi
       settings+=("GDRIVE_BACKUP_TARGET=disk" "GDRIVE_BACKUP_VOLUME=$mount"
                  "GDRIVE_BACKUP_VOLUME_UUID=$uuid" "GDRIVE_BACKUP_DEST_ROOT=$destination")
       printf 'Destination: disk %s (%s, UUID %s)\n' "$mount" "$fstype" "$uuid"

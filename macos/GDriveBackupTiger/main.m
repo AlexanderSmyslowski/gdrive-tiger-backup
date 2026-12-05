@@ -8057,9 +8057,52 @@ didReceiveNotificationResponse:(UNNotificationResponse *)response
     NSString *path = ScheduleAgentPath();
     NSString *domain = [NSString stringWithFormat:@"gui/%d", getuid()];
     NSString *service = [domain stringByAppendingString:@"/com.commcats.gdrivebackup.schedule"];
+    BOOL enableSchedule = [mode isEqualToString:@"login"] ||
+        [mode isEqualToString:@"hourly"] ||
+        [mode isEqualToString:@"daily"];
+
     int status = 0;
-    NSString *output = RunCommand(@"/bin/launchctl", @[@"print", service], nil, &status);
-    if (status == 0) {
+    NSString *printOutput = RunCommand(@"/bin/launchctl", @[@"print", service], nil, &status);
+    BOOL serviceLoaded = (status == 0);
+    BOOL serviceRunning = serviceLoaded &&
+        ([printOutput rangeOfString:@"(?m)^\\s*state = running\\b"
+                            options:NSRegularExpressionSearch].location != NSNotFound);
+
+    NSData *plistData = nil;
+    if (enableSchedule) {
+        plistData = [self schedulePlistDataForMode:mode error:error];
+        if (!plistData) {
+            return NO;
+        }
+        NSData *existingData = [NSData dataWithContentsOfFile:path];
+        if (serviceLoaded && existingData && [existingData isEqualToData:plistData]) {
+            return YES;
+        }
+    }
+
+    if (serviceRunning) {
+        // Never boot out an actively running scheduled backup; persist the updated
+        // plist (or remove it when disabling) so the next launch uses the new schedule.
+        if (enableSchedule) {
+            NSString *dir = [path stringByDeletingLastPathComponent];
+            if (![NSFileManager.defaultManager createDirectoryAtPath:dir
+                                         withIntermediateDirectories:YES
+                                                          attributes:nil
+                                                               error:error]) {
+                return NO;
+            }
+            return [plistData writeToFile:path options:NSDataWritingAtomic error:error];
+        }
+        if ([NSFileManager.defaultManager fileExistsAtPath:path]) {
+            return [NSFileManager.defaultManager trashItemAtURL:[NSURL fileURLWithPath:path]
+                                               resultingItemURL:nil
+                                                          error:error];
+        }
+        return YES;
+    }
+
+    NSString *output = nil;
+    if (serviceLoaded) {
         output = RunCommand(@"/bin/launchctl", @[@"bootout", domain, path], nil, &status);
         if (status != 0) {
             if (error) {
@@ -8081,7 +8124,7 @@ didReceiveNotificationResponse:(UNNotificationResponse *)response
         }
     }
 
-    if (![mode isEqualToString:@"login"] && ![mode isEqualToString:@"hourly"] && ![mode isEqualToString:@"daily"]) {
+    if (!enableSchedule) {
         if ([NSFileManager.defaultManager fileExistsAtPath:path]) {
             if (![NSFileManager.defaultManager trashItemAtURL:[NSURL fileURLWithPath:path]
                                              resultingItemURL:nil
@@ -8099,8 +8142,7 @@ didReceiveNotificationResponse:(UNNotificationResponse *)response
                                                        error:error]) {
         return NO;
     }
-    NSData *plistData = [self schedulePlistDataForMode:mode error:error];
-    if (!plistData || ![plistData writeToFile:path options:NSDataWritingAtomic error:error]) {
+    if (![plistData writeToFile:path options:NSDataWritingAtomic error:error]) {
         return NO;
     }
 
@@ -8589,14 +8631,7 @@ didReceiveNotificationResponse:(UNNotificationResponse *)response
                                                      error:nil];
     NSDictionary<NSString *, NSString *> *values = [self parseProgressContent:content ?: @""];
     NSString *reason = values[@"reason"] ?: @"";
-    NSSet<NSString *> *safeReasons = [NSSet setWithArray:@[
-        @"destination_permission_denied",
-        @"macos_privacy_permission_missing",
-        @"nas_connection_lost",
-        @"nas_mount_unavailable",
-        @"nas_mount_not_ready"
-    ]];
-    return [safeReasons containsObject:reason] ? reason : @"";
+    return [GDTSafeFailureReasons() containsObject:reason] ? reason : @"";
 }
 
 - (NSString *)localizedTerminalDetailForReason:(NSString *)reason {

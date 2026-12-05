@@ -1277,9 +1277,36 @@ OSA
   return 0
 }
 
+macos_normalize_nas_host() {
+  local host="$1"
+  host="$(printf '%s' "$host" | /usr/bin/tr '[:upper:]' '[:lower:]')"
+  host="${host%.}"
+  host="${host//._smb._tcp/}"
+  host="${host//._afpovertcp._tcp/}"
+  printf '%s' "$host"
+}
+
+macos_percent_decode() {
+  local input="$1" out="" i=0 len="${#1}" hex byte
+  while (( i < len )); do
+    if [[ "${input:i:1}" == "%" && $((i + 2)) -lt len ]]; then
+      hex="${input:i+1:2}"
+      if [[ "$hex" =~ ^[0-9A-Fa-f]{2}$ ]]; then
+        printf -v byte '\\x%s' "$hex"
+        out+="$(printf '%b' "$byte")"
+        i=$((i + 3))
+        continue
+      fi
+    fi
+    out+="${input:i:1}"
+    i=$((i + 1))
+  done
+  printf '%s' "$out"
+}
+
 macos_nas_url_matches_mount() {
   local url="$1" mount_source="$2" filesystem="$3"
-  local scheme rest authority path host
+  local scheme rest authority path="" host
   local src_rest src_authority src_host src_path
 
   [[ "$url" == *"://"* ]] || return 1
@@ -1291,9 +1318,13 @@ macos_nas_url_matches_mount() {
 
   rest="${url#*://}"
   rest="${rest%%[\?#]*}"
-  [[ "$rest" == */* ]] || return 1
-  authority="${rest%%/*}"
-  path="${rest#*/}"
+  if [[ "$rest" == */* ]]; then
+    authority="${rest%%/*}"
+    path="${rest#*/}"
+  else
+    authority="$rest"
+    path=""
+  fi
   authority="${authority##*@}"
   # Strip optional :port (handling bracketed IPv6 if present).
   if [[ "$authority" == "["*"]"* ]]; then
@@ -1301,20 +1332,22 @@ macos_nas_url_matches_mount() {
   else
     host="${authority%%:*}"
   fi
-  host="$(printf '%s' "$host" | /usr/bin/tr '[:upper:]' '[:lower:]')"
+  host="$(macos_normalize_nas_host "$host")"
   path="${path#/}"
   path="${path%/}"
-  [[ -n "$host" && -n "$path" ]] || return 1
+  [[ -n "$host" ]] || return 1
 
   if [[ "$filesystem" == "nfs" ]]; then
     [[ "$mount_source" == *:* ]] || return 1
     src_host="${mount_source%%:*}"
     src_path="${mount_source#*:}"
-    src_host="$(printf '%s' "$src_host" | /usr/bin/tr '[:upper:]' '[:lower:]')"
+    src_host="$(macos_normalize_nas_host "$src_host")"
     src_path="${src_path#/}"
     src_path="${src_path%/}"
     [[ "$src_host" == "$host" ]] || return 1
-    [[ "$src_path" == "$path" || "${src_path//%20/ }" == "${path//%20/ }" ]] || return 1
+    if [[ -n "$path" ]]; then
+      [[ "$(macos_percent_decode "$src_path")" == "$(macos_percent_decode "$path")" ]] || return 1
+    fi
     return 0
   fi
 
@@ -1328,14 +1361,16 @@ macos_nas_url_matches_mount() {
   else
     src_host="${src_authority%%:*}"
   fi
-  src_host="$(printf '%s' "$src_host" | /usr/bin/tr '[:upper:]' '[:lower:]')"
+  src_host="$(macos_normalize_nas_host "$src_host")"
   src_path="${src_path#/}"
   src_path="${src_path%/}"
   [[ "$src_host" == "$host" ]] || return 1
-  local norm_expected norm_mounted
-  norm_expected="$(printf '%s' "${path//%20/ }" | /usr/bin/tr '[:upper:]' '[:lower:]')"
-  norm_mounted="$(printf '%s' "${src_path//%20/ }" | /usr/bin/tr '[:upper:]' '[:lower:]')"
-  [[ "$norm_mounted" == "$norm_expected" ]] || return 1
+  if [[ -n "$path" ]]; then
+    local norm_expected norm_mounted
+    norm_expected="$(macos_percent_decode "$path" | /usr/bin/tr '[:upper:]' '[:lower:]')"
+    norm_mounted="$(macos_percent_decode "$src_path" | /usr/bin/tr '[:upper:]' '[:lower:]')"
+    [[ "$norm_mounted" == "$norm_expected" ]] || return 1
+  fi
   return 0
 }
 

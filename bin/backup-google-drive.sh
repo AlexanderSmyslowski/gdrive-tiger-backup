@@ -867,8 +867,20 @@ rclone_config_value() {
   '
 }
 
+tree_stays_on_device() {
+  local root="$1" expected_device="$2"
+  local device_listing device
+
+  device_listing="$(platform_directory_devices "$root" 2>/dev/null)" || return 1
+  while IFS= read -r device; do
+    [[ -n "$device" ]] || continue
+    [[ "$device" == "$expected_device" ]] || return 2
+  done <<<"$device_listing"
+  return 0
+}
+
 validate_rclone_crypt_physical_tree() {
-  local root_real root_device symlink_path device_listing device
+  local root_real root_device symlink_path tree_status=0
 
   [[ "$ENCRYPTION" == "rclone-crypt" ]] || return 0
   if [[ ! -d "$DEST_ROOT" || -L "$DEST_ROOT" ]] ||
@@ -883,17 +895,15 @@ validate_rclone_crypt_physical_tree() {
     log "FEHLER: Der physische Crypt-Zielbaum enthaelt einen symbolischen Link."
     return 1
   fi
-  if ! device_listing="$(platform_directory_devices "$root_real" 2>/dev/null)"; then
+  tree_status=0
+  tree_stays_on_device "$root_real" "$root_device" || tree_status=$?
+  if [[ "$tree_status" == "1" ]]; then
     log "FEHLER: Der physische Crypt-Zielbaum kann nicht sicher geprueft werden."
     return 1
+  elif [[ "$tree_status" != "0" ]]; then
+    log "FEHLER: Ein fremdes Dateisystem liegt im physischen Crypt-Zielbaum."
+    return 1
   fi
-  while IFS= read -r device; do
-    [[ -n "$device" ]] || continue
-    if [[ "$device" != "$root_device" ]]; then
-      log "FEHLER: Ein fremdes Dateisystem liegt im physischen Crypt-Zielbaum."
-      return 1
-    fi
-  done <<<"$device_listing"
 }
 
 validate_rclone_crypt_config() {
@@ -1136,7 +1146,7 @@ validate_configured_apfs_target_paths() {
 
 validate_encrypted_destination_tree() {
   local root="$1"
-  local symlink_path device_listing device
+  local symlink_path tree_status=0
 
   [[ "$ENCRYPTION" == "apfs" ]] || return 0
   [[ -e "$root" || -L "$root" ]] || return 0
@@ -1156,17 +1166,15 @@ validate_encrypted_destination_tree() {
     log "FEHLER: Symbolischer Link im verschluesselten Ziel ist nicht zulaessig: $(safe_name "$symlink_path")"
     return 1
   fi
-  if ! device_listing="$(platform_directory_devices "$root" 2>/dev/null)"; then
+  tree_status=0
+  tree_stays_on_device "$root" "$ENCRYPTED_VOLUME_DEVICE" || tree_status=$?
+  if [[ "$tree_status" == "1" ]]; then
     log "FEHLER: Zielbaum kann nicht vollstaendig auf fremde Dateisysteme geprueft werden: $(safe_name "$root")"
     return 1
+  elif [[ "$tree_status" != "0" ]]; then
+    log "FEHLER: Ein eingebundenes fremdes Dateisystem liegt im verschluesselten Zielbaum: $(safe_name "$root")"
+    return 1
   fi
-  while IFS= read -r device; do
-    [[ -n "$device" ]] || continue
-    if [[ "$device" != "$ENCRYPTED_VOLUME_DEVICE" ]]; then
-      log "FEHLER: Ein eingebundenes fremdes Dateisystem liegt im verschluesselten Zielbaum: $(safe_name "$root")"
-      return 1
-    fi
-  done <<<"$device_listing"
 }
 
 validate_all_encrypted_active_trees() {
@@ -3974,7 +3982,7 @@ validate_nas_destination_paths() {
 
 validate_nas_destination_tree() {
   local root="$1"
-  local expected_device device_listing device
+  local expected_device tree_status=0
 
   [[ "$BACKUP_TARGET" == "nas" ]] || return 0
   validate_nas_destination_paths "$root" || return 1
@@ -3987,17 +3995,14 @@ validate_nas_destination_tree() {
     log "FEHLER: Dateisystem-Geraet des NAS-Zielbaums konnte nicht bestimmt werden: $(safe_name "$root")"
     return 1
   }
-  if ! device_listing="$(platform_directory_devices "$root" 2>/dev/null)"; then
+  tree_stays_on_device "$root" "$expected_device" || tree_status=$?
+  if [[ "$tree_status" == "1" ]]; then
     log "FEHLER: NAS-Zielbaum kann nicht vollstaendig auf fremde Dateisysteme geprueft werden: $(safe_name "$root")"
     return 1
+  elif [[ "$tree_status" != "0" ]]; then
+    log "FEHLER: Ein eingebundenes fremdes Dateisystem liegt im NAS-Zielbaum: $(safe_name "$root")"
+    return 1
   fi
-  while IFS= read -r device; do
-    [[ -n "$device" ]] || continue
-    if [[ "$device" != "$expected_device" ]]; then
-      log "FEHLER: Ein eingebundenes fremdes Dateisystem liegt im NAS-Zielbaum: $(safe_name "$root")"
-      return 1
-    fi
-  done <<<"$device_listing"
   return 0
 }
 
@@ -5719,16 +5724,11 @@ copy_one() {
     phase="${COPY_INDEX}/${COPY_TOTAL}"
   fi
 
-  if [[ "$ENCRYPTION" == "rclone-crypt" ]]; then
-    if ! validate_live_nas_destination; then
-      errors=$((errors + 1))
-      return
-    fi
-  else
-    if ! validate_live_nas_destination "$dest"; then
-      errors=$((errors + 1))
-      return
-    fi
+  local nas_check_path=""
+  [[ "$ENCRYPTION" != "rclone-crypt" ]] && nas_check_path="$dest"
+  if ! validate_live_nas_destination ${nas_check_path:+"$nas_check_path"}; then
+    errors=$((errors + 1))
+    return
   fi
   if [[ "$ENCRYPTION" == "rclone-crypt" ]]; then
     validate_configured_apfs_target || apfs_target_status=$?
