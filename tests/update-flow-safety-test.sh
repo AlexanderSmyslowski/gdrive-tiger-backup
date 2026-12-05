@@ -55,7 +55,11 @@ check "the package must contain this app and pass the signature policy" \
   '[[ "$problem_method" == *"--payload-files"* && "$problem_method" == *"GDTUpdateSignatureProblem"* ]]'
 check "the package is verified against the release checksum before it is returned" \
   '[[ "$download_method" == *"GDTExpectedSHA256"* && "$download_method" == *"GDTSHA256OfFile"* &&
-     "$download_method" == *"checksum_mismatch"* ]]'
+     "$download_method" == *"checksum_mismatch"* && "$download_method" == *"completion(packagePath, expected, nil)"* ]]'
+check "the privileged installer receives the release-verified checksum rather than recomputing from cache" \
+  '[[ "$install_method" == *"NSString *expectedSHA256, NSString *failureReason"* &&
+     "$install_method" != *"expectedSHA256 = GDTSHA256OfFile"* &&
+     "$install_method" == *"launchPrivilegedInstallOfPackage:packagePath version:version expectedSHA256:expectedSHA256"* ]]'
 check "downloads use only the official repository and GitHub asset hosts" \
   '[[ "$support_contents" == *"/AlexanderSmyslowski/gdrive-tiger-backup/releases/download/"* &&
      "$support_contents" == *"willPerformHTTPRedirection"* &&

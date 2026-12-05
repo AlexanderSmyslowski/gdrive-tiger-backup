@@ -3,6 +3,8 @@
 #import <CommonCrypto/CommonDigest.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <math.h>
+#include <signal.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -117,6 +119,17 @@ static NSString *GDTExecutablePathForRestore(NSString *command) {
     return nil;
 }
 
+static NSTimeInterval GDTRestoreCommandTimeout(void) {
+    NSString *override = NSProcessInfo.processInfo.environment[@"GDRIVE_RESTORE_COMMAND_TIMEOUT_SECONDS"];
+    if (override.length) {
+        double parsed = override.doubleValue;
+        if (isfinite(parsed) && parsed > 0.0 && parsed <= 30.0 * 60.0) {
+            return parsed;
+        }
+    }
+    return 30.0 * 60.0;
+}
+
 static NSDictionary<NSString *, id> *GDTRunRestoreCommand(NSString *command,
                                                            NSArray<NSString *> *arguments) {
     NSString *launchPath = GDTExecutablePathForRestore(command);
@@ -133,37 +146,101 @@ static NSDictionary<NSString *, id> *GDTRunRestoreCommand(NSString *command,
         (void)exception;
         return @{ @"status": @127, @"output": @"", @"timedOut": @NO };
     }
+    NSFileHandle *outputHandle = pipe.fileHandleForReading;
     NSMutableData *capturedOutput = [NSMutableData data];
     __block BOOL outputTruncated = NO;
     dispatch_group_t readerGroup = dispatch_group_create();
     dispatch_group_async(readerGroup, dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
         const NSUInteger captureLimit = 8 * 1024 * 1024 + 1;
-        while (YES) {
-            NSData *chunk = [pipe.fileHandleForReading availableData];
-            if (!chunk.length) break;
-            if (capturedOutput.length < captureLimit) {
-                NSUInteger remaining = captureLimit - capturedOutput.length;
-                [capturedOutput appendData:chunk.length <= remaining
-                    ? chunk : [chunk subdataWithRange:NSMakeRange(0, remaining)]];
+        @try {
+            while (YES) {
+                NSData *chunk = [outputHandle availableData];
+                if (!chunk.length) break;
+                @synchronized (capturedOutput) {
+                    if (capturedOutput.length < captureLimit) {
+                        NSUInteger remaining = captureLimit - capturedOutput.length;
+                        [capturedOutput appendData:chunk.length <= remaining
+                            ? chunk : [chunk subdataWithRange:NSMakeRange(0, remaining)]];
+                    }
+                    if (capturedOutput.length >= captureLimit || chunk.length > captureLimit) {
+                        outputTruncated = YES;
+                    }
+                }
             }
-            if (capturedOutput.length >= captureLimit || chunk.length > captureLimit) {
-                outputTruncated = YES;
-            }
+        } @catch (NSException *exception) {
+            (void)exception;
         }
     });
-    NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:30.0 * 60.0];
+    NSTimeInterval effectiveTimeout = GDTRestoreCommandTimeout();
+    NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:effectiveTimeout];
     while (task.running && deadline.timeIntervalSinceNow > 0) {
         [NSThread sleepForTimeInterval:0.05];
     }
     BOOL timedOut = task.running;
-    if (timedOut) [task terminate];
-    [task waitUntilExit];
-    dispatch_group_wait(readerGroup, DISPATCH_TIME_FOREVER);
-    NSString *output = [[NSString alloc] initWithData:capturedOutput
+    if (timedOut) {
+        [task terminate];
+        NSTimeInterval terminationGrace = MIN(2.0, MAX(0.1, effectiveTimeout));
+        NSDate *terminationDeadline = [NSDate dateWithTimeIntervalSinceNow:terminationGrace];
+        while (task.running && terminationDeadline.timeIntervalSinceNow > 0) {
+            [NSThread sleepForTimeInterval:0.05];
+        }
+        if (task.running && task.processIdentifier > 0) {
+            kill(task.processIdentifier, SIGKILL);
+        }
+        NSDate *killDeadline = [NSDate dateWithTimeIntervalSinceNow:0.5];
+        while (task.running && killDeadline.timeIntervalSinceNow > 0) {
+            [NSThread sleepForTimeInterval:0.05];
+        }
+    }
+    if (task.running) {
+        NSTask *taskToReap = task;
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+            [taskToReap waitUntilExit];
+        });
+    } else {
+        [task waitUntilExit];
+    }
+    if (dispatch_group_wait(readerGroup,
+            dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC)) != 0) {
+        @try {
+            [outputHandle closeFile];
+        } @catch (NSException *exception) {
+            (void)exception;
+        }
+        dispatch_group_wait(readerGroup,
+            dispatch_time(DISPATCH_TIME_NOW, 1 * NSEC_PER_SEC));
+    }
+    NSData *outputData = nil;
+    BOOL truncated = NO;
+    @synchronized (capturedOutput) {
+        outputData = [capturedOutput copy];
+        truncated = outputTruncated;
+    }
+    NSString *output = [[NSString alloc] initWithData:outputData
                                              encoding:NSUTF8StringEncoding] ?: @"";
     return @{ @"status": timedOut ? @124 : @(task.terminationStatus),
               @"output": output, @"timedOut": @(timedOut),
-              @"truncated": @(outputTruncated) };
+              @"truncated": @(truncated) };
+}
+
+static NSURL * _Nullable GDTAvailableRestoreDestination(NSFileManager *fileManager,
+                                                        NSString *name,
+                                                        NSURL *directoryURL) {
+    NSString *extension = name.pathExtension;
+    NSString *baseName = extension.length ? name.stringByDeletingPathExtension : name;
+    for (NSUInteger index = 0; index < NSUIntegerMax; index++) {
+        NSString *suffix = index == 0 ? @"" :
+            (index == 1 ? @" restored" : [NSString stringWithFormat:@" restored %lu",
+                                           (unsigned long)index]);
+        NSString *candidateName = extension.length
+            ? [NSString stringWithFormat:@"%@%@.%@", baseName, suffix, extension]
+            : [baseName stringByAppendingString:suffix];
+        NSURL *candidate = [directoryURL URLByAppendingPathComponent:candidateName];
+        if (![fileManager fileExistsAtPath:candidate.path]) {
+            return candidate;
+        }
+    }
+    return nil;
 }
 
 static BOOL GDTURLIsSymbolicLink(NSURL *url) {
@@ -719,18 +796,7 @@ static BOOL GDTURLContainsSymlinkBelowRoot(NSURL *url, NSURL *rootURL) {
 }
 
 - (NSURL *)availableDestinationForName:(NSString *)name directoryURL:(NSURL *)directoryURL {
-    NSString *extension = name.pathExtension;
-    NSString *base = extension.length ? name.stringByDeletingPathExtension : name;
-    for (NSUInteger index = 0; index < NSUIntegerMax; index++) {
-        NSString *suffix = index == 0 ? @"" : (index == 1 ? @" restored" :
-            [NSString stringWithFormat:@" restored %lu", (unsigned long)index]);
-        NSString *candidateName = extension.length
-            ? [NSString stringWithFormat:@"%@%@.%@", base, suffix, extension]
-            : [base stringByAppendingString:suffix];
-        NSURL *candidate = [directoryURL URLByAppendingPathComponent:candidateName];
-        if (![self.fileManager fileExistsAtPath:candidate.path]) return candidate;
-    }
-    return nil;
+    return GDTAvailableRestoreDestination(self.fileManager, name, directoryURL);
 }
 
 // Staging items are created by this class in an item-replacement directory and
@@ -1137,21 +1203,7 @@ static BOOL GDTURLContainsSymlinkBelowRoot(NSURL *url, NSURL *rootURL) {
 }
 
 - (NSURL *)availableDestinationForName:(NSString *)name directoryURL:(NSURL *)directoryURL {
-    NSString *extension = name.pathExtension;
-    NSString *baseName = extension.length ? name.stringByDeletingPathExtension : name;
-    for (NSUInteger index = 0; index < NSUIntegerMax; index++) {
-        NSString *suffix = index == 0 ? @"" :
-            (index == 1 ? @" restored" : [NSString stringWithFormat:@" restored %lu",
-                                           (unsigned long)index]);
-        NSString *candidateName = extension.length
-            ? [NSString stringWithFormat:@"%@%@.%@", baseName, suffix, extension]
-            : [baseName stringByAppendingString:suffix];
-        NSURL *candidate = [directoryURL URLByAppendingPathComponent:candidateName];
-        if (![self.fileManager fileExistsAtPath:candidate.path]) {
-            return candidate;
-        }
-    }
-    return nil;
+    return GDTAvailableRestoreDestination(self.fileManager, name, directoryURL);
 }
 
 // Staging items are created by this class in an item-replacement directory and

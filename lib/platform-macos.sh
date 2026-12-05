@@ -1277,21 +1277,98 @@ OSA
   return 0
 }
 
+macos_nas_url_matches_mount() {
+  local url="$1" mount_source="$2" filesystem="$3"
+  local scheme rest authority path host
+  local src_rest src_authority src_host src_path
+
+  [[ "$url" == *"://"* ]] || return 1
+  scheme="$(printf '%s' "${url%%://*}" | /usr/bin/tr '[:upper:]' '[:lower:]')"
+  case "$scheme:$filesystem" in
+    smb:smbfs|afp:afpfs|nfs:nfs) ;;
+    *) return 1 ;;
+  esac
+
+  rest="${url#*://}"
+  rest="${rest%%[\?#]*}"
+  [[ "$rest" == */* ]] || return 1
+  authority="${rest%%/*}"
+  path="${rest#*/}"
+  authority="${authority##*@}"
+  # Strip optional :port (handling bracketed IPv6 if present).
+  if [[ "$authority" == "["*"]"* ]]; then
+    host="${authority%%]*}]"
+  else
+    host="${authority%%:*}"
+  fi
+  host="$(printf '%s' "$host" | /usr/bin/tr '[:upper:]' '[:lower:]')"
+  path="${path#/}"
+  path="${path%/}"
+  [[ -n "$host" && -n "$path" ]] || return 1
+
+  if [[ "$filesystem" == "nfs" ]]; then
+    [[ "$mount_source" == *:* ]] || return 1
+    src_host="${mount_source%%:*}"
+    src_path="${mount_source#*:}"
+    src_host="$(printf '%s' "$src_host" | /usr/bin/tr '[:upper:]' '[:lower:]')"
+    src_path="${src_path#/}"
+    src_path="${src_path%/}"
+    [[ "$src_host" == "$host" ]] || return 1
+    [[ "$src_path" == "$path" || "${src_path//%20/ }" == "${path//%20/ }" ]] || return 1
+    return 0
+  fi
+
+  [[ "$mount_source" == //*/* ]] || return 1
+  src_rest="${mount_source#//}"
+  src_authority="${src_rest%%/*}"
+  src_path="${src_rest#*/}"
+  src_authority="${src_authority##*@}"
+  if [[ "$src_authority" == "["*"]"* ]]; then
+    src_host="${src_authority%%]*}]"
+  else
+    src_host="${src_authority%%:*}"
+  fi
+  src_host="$(printf '%s' "$src_host" | /usr/bin/tr '[:upper:]' '[:lower:]')"
+  src_path="${src_path#/}"
+  src_path="${src_path%/}"
+  [[ "$src_host" == "$host" ]] || return 1
+  local norm_expected norm_mounted
+  norm_expected="$(printf '%s' "${path//%20/ }" | /usr/bin/tr '[:upper:]' '[:lower:]')"
+  norm_mounted="$(printf '%s' "${src_path//%20/ }" | /usr/bin/tr '[:upper:]' '[:lower:]')"
+  [[ "$norm_mounted" == "$norm_expected" ]] || return 1
+  return 0
+}
+
 nas_mount_is_verified() {
-  local line mount_path filesystem
+  local line mount_source mount_path filesystem mount_device identity matched=0
 
   [[ -d "$NAS_MOUNT" && ! -L "$NAS_MOUNT" && -x "$MOUNT_BIN" ]] || return 1
   while IFS= read -r line; do
     [[ "$line" == *" on "* && "$line" == *" ("* ]] || continue
+    mount_source="${line%% on *}"
     mount_path="${line#* on }"
     mount_path="${mount_path% (*}"
     [[ "$mount_path" == "$NAS_MOUNT" ]] || continue
     filesystem="${line##* (}"
     filesystem="${filesystem%%,*}"
     case "$filesystem" in
-      smbfs|afpfs|nfs) return 0 ;;
+      smbfs|afpfs|nfs)
+        if [[ -n "${NAS_URL:-}" ]]; then
+          macos_nas_url_matches_mount "$NAS_URL" "$mount_source" "$filesystem" || continue
+        fi
+        mount_device="$(platform_stat_device "$NAS_MOUNT" 2>/dev/null || true)"
+        identity="${filesystem}|${mount_source}|${mount_path}|${mount_device}"
+        if [[ -n "${MACOS_NAS_MOUNT_IDENTITY:-}" ]]; then
+          [[ "$identity" == "$MACOS_NAS_MOUNT_IDENTITY" ]] || return 1
+        else
+          MACOS_NAS_MOUNT_IDENTITY="$identity"
+        fi
+        matched=1
+        break
+        ;;
     esac
   done < <("$MOUNT_BIN" 2>/dev/null)
+  (( matched )) && return 0
   return 1
 }
 

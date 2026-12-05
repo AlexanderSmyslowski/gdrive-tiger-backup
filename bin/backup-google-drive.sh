@@ -205,8 +205,26 @@ load_config_file() {
     value=""
     if [[ "$raw" == "'"*"'" && "${#raw}" -ge 2 ]]; then
       decoded="${raw:1:${#raw}-2}"
-      # Decode shell single-quote escapes written by ConfigSupport ('\'')
-      value="${decoded//\'\\\'\'/\'}"
+      # Decode shell single-quote escapes ('\'') portably across Bash 3.2 and 5.
+      local sq_esc="'\\''" sq="'"
+      value="${decoded//"$sq_esc"/$sq}"
+    elif [[ "$raw" == "\$'"*"'" && "${#raw}" -ge 3 ]]; then
+      # Safely decode literal ANSI-C escapes emitted by legacy printf %q (never execute).
+      decoded="${raw:2:${#raw}-3}"
+      value=""
+      i=0
+      while (( i < ${#decoded} )); do
+        ch="${decoded:i:1}"
+        if [[ "$ch" == "\\" && $((i + 1)) -lt ${#decoded} ]]; then
+          next="${decoded:i+1:1}"
+          case "$next" in
+            \'|\"|\\) value+="$next"; i=$((i + 2)); continue ;;
+            t) value+=$'\t'; i=$((i + 2)); continue ;;
+          esac
+        fi
+        value+="$ch"
+        i=$((i + 1))
+      done
     elif [[ "$raw" == '"'*'"' && "${#raw}" -ge 2 ]]; then
       decoded="${raw:1:${#raw}-2}"
       value=""
@@ -223,11 +241,32 @@ load_config_file() {
         i=$((i + 1))
       done
     else
-      # Unquoted literal value (trim trailing whitespace only)
-      value="${raw%"${raw##*[![:space:]]}"}"
+      # Unquoted literal value (supports legacy printf %q backslash escapes without executing shell syntax).
+      decoded="$raw"
+      while [[ "$decoded" == *[[:space:]] && "$decoded" != *\\[[:space:]] ]]; do
+        decoded="${decoded%?}"
+      done
+      value=""
+      i=0
+      while (( i < ${#decoded} )); do
+        ch="${decoded:i:1}"
+        if [[ "$ch" == "\\" && $((i + 1)) -lt ${#decoded} ]]; then
+          next="${decoded:i+1:1}"
+          value+="$next"
+          i=$((i + 2))
+          continue
+        fi
+        value+="$ch"
+        i=$((i + 1))
+      done
     fi
     printf -v "$key" '%s' "$value"
   done <"$config_path"
+}
+
+shell_single_quote() {
+  local value="$1" sq="'" rep="'\\''"
+  printf "'%s'" "${value//$sq/$rep}"
 }
 
 if [[ -e "$CONFIG_FILE" || -L "$CONFIG_FILE" ]]; then
@@ -1534,7 +1573,7 @@ purge_retention_quarantine() {
     fi
     if ! validate_retention_destination_identity "$path" ||
        ! validate_configured_apfs_tree "$path" ||
-       ! validate_nas_destination_paths "$path" ||
+       ! validate_nas_destination_tree "$path" ||
        ! validate_encrypted_destination_tree "$path"; then
       log "WARNUNG: Quarantaene-Eintrag bleibt erhalten, weil das Ziel nicht sicher bestaetigt ist: $(safe_name "$name")"
       kept=$((kept + 1))
@@ -3496,10 +3535,10 @@ persist_volume_config() {
   fi
   {
     printf 'GDRIVE_BACKUP_TARGET=apfs\n'
-    LC_ALL=C printf 'GDRIVE_BACKUP_VOLUME=%q\n' "$VOLUME"
-    LC_ALL=C printf 'GDRIVE_BACKUP_DEST_ROOT=%q\n' "$DEST_ROOT"
-    LC_ALL=C printf 'GDRIVE_BACKUP_VOLUME_NAME=%q\n' "$BACKUP_VOLUME_NAME"
-    LC_ALL=C printf 'GDRIVE_BACKUP_VOLUME_UUID=%q\n' "$created_uuid"
+    printf 'GDRIVE_BACKUP_VOLUME=%s\n' "$(shell_single_quote "$VOLUME")"
+    printf 'GDRIVE_BACKUP_DEST_ROOT=%s\n' "$(shell_single_quote "$DEST_ROOT")"
+    printf 'GDRIVE_BACKUP_VOLUME_NAME=%s\n' "$(shell_single_quote "$BACKUP_VOLUME_NAME")"
+    printf 'GDRIVE_BACKUP_VOLUME_UUID=%s\n' "$(shell_single_quote "$created_uuid")"
     printf 'GDRIVE_BACKUP_AUTO_CREATE_VOLUME=1\n'
   } >>"$temp_config"
   /bin/chmod 600 "$temp_config" || {
@@ -3933,6 +3972,35 @@ validate_nas_destination_paths() {
   return 0
 }
 
+validate_nas_destination_tree() {
+  local root="$1"
+  local expected_device device_listing device
+
+  [[ "$BACKUP_TARGET" == "nas" ]] || return 0
+  validate_nas_destination_paths "$root" || return 1
+  [[ -e "$root" || -L "$root" ]] || return 0
+  if [[ -L "$root" ]]; then
+    log "FEHLER: NAS-Zielbaum darf kein symbolischer Link sein: $(safe_name "$root")"
+    return 1
+  fi
+  expected_device="$(platform_stat_device "$root" 2>/dev/null)" || {
+    log "FEHLER: Dateisystem-Geraet des NAS-Zielbaums konnte nicht bestimmt werden: $(safe_name "$root")"
+    return 1
+  }
+  if ! device_listing="$(platform_directory_devices "$root" 2>/dev/null)"; then
+    log "FEHLER: NAS-Zielbaum kann nicht vollstaendig auf fremde Dateisysteme geprueft werden: $(safe_name "$root")"
+    return 1
+  fi
+  while IFS= read -r device; do
+    [[ -n "$device" ]] || continue
+    if [[ "$device" != "$expected_device" ]]; then
+      log "FEHLER: Ein eingebundenes fremdes Dateisystem liegt im NAS-Zielbaum: $(safe_name "$root")"
+      return 1
+    fi
+  done <<<"$device_listing"
+  return 0
+}
+
 mount_nas_url() {
   [[ -n "$NAS_URL" ]] || return 1
 
@@ -4239,6 +4307,13 @@ if ! take_run_lock; then
   exit 0
 fi
 
+if [[ "$BACKUP_TRIGGER" == "schedule" && -n "${GDRIVE_BACKUP_SCHEDULE:-}" &&
+      "$SCHEDULE_MODE" == "manual" && "$DRY_RUN" == "0" ]]; then
+  RUN_OUTCOME="skipped"
+  RUN_STATE_REASON="schedule_manual"
+  exit 0
+fi
+
 if [[ "$BACKUP_TRIGGER" == "schedule" && "$SCHEDULE_MODE" == "daily" &&
       "$DRY_RUN" == "0" ]]; then
   classify_daily_schedule_run
@@ -4442,7 +4517,7 @@ fi
 errors=0
 
 validate_live_nas_destination() {
-  local attempt
+  local attempt check_path paths_ok
 
   [[ "$BACKUP_TARGET" == "nas" ]] || return 0
 
@@ -4451,9 +4526,22 @@ validate_live_nas_destination() {
   # counts as lost only when it stays unavailable across three checks.
   for attempt in 1 2 3; do
     if nas_mount_is_verified &&
-       validate_nas_destination_paths "$DEST_ROOT" &&
        [[ "$DRY_RUN" == "1" || -w "$NAS_MOUNT" ]]; then
-      return 0
+      paths_ok=1
+      if ! validate_nas_destination_paths "$DEST_ROOT"; then
+        paths_ok=0
+      else
+        for check_path in "$@"; do
+          [[ -n "$check_path" ]] || continue
+          if ! validate_nas_destination_paths "$check_path"; then
+            paths_ok=0
+            break
+          fi
+        done
+      fi
+      if (( paths_ok )); then
+        return 0
+      fi
     fi
     if (( attempt < 3 )); then
       /bin/sleep "${GDRIVE_BACKUP_NAS_RECHECK_SECONDS:-2}"
@@ -4470,7 +4558,9 @@ validate_live_nas_destination() {
     log "FEHLER: NAS-Ziel ist waehrend des Backups nicht mehr beschreibbar."
     return 1
   fi
-  return 0
+  RUN_STATE_REASON="destination_permission_denied"
+  log "FEHLER: NAS-Zielpfad konnte waehrend des Backups nicht sicher bestaetigt werden."
+  return 1
 }
 
 stable_sha256() {
@@ -4620,7 +4710,8 @@ archive_source_collisions() {
   local existing_is_current old_destination old_destination_parent
   local old_destination_moved=0 replacement_root
   local verification_report verification_status folder_backup_dir
-  local catchup_attempt max_catchup_attempts
+  local catchup_attempt max_catchup_attempts grep_status error_grep_status
+  local remote_name config_dump_json remote_root_folder_id effective_root_id
   local manifest_objects manifest_path manifest_temp generated_at archive_path
   local archive_destination_untrusted=0
   local option uses_shared_with_me=0 shared_root=0 provider_root=0
@@ -4662,6 +4753,23 @@ archive_source_collisions() {
     log "FEHLER: Die Shared-Drive-ID fuer das ID-Archiv fehlt."
     return 1
   fi
+
+  remote_name="${source%%:*}"
+  remote_root_folder_id=""
+  if [[ -z "$team_drive_id" && "$uses_shared_with_me" != "1" && -n "$remote_name" ]]; then
+    if config_dump_json="$(rclone config dump 2>/dev/null)" &&
+       [[ -n "$config_dump_json" ]] &&
+       jq -e 'type == "object"' >/dev/null 2>&1 <<<"$config_dump_json"; then
+      remote_root_folder_id="$(jq -r --arg r "$remote_name" \
+        '.[$r].root_folder_id // empty' <<<"$config_dump_json" 2>/dev/null || true)"
+      if [[ -n "$remote_root_folder_id" &&
+            ! "$remote_root_folder_id" =~ ^[A-Za-z0-9_-]{3,255}$ ]]; then
+        log "FEHLER: Die konfigurierte root_folder_id des Drive-Remotes ist ungueltig."
+        return 1
+      fi
+    fi
+  fi
+  effective_root_id="${team_drive_id:-$remote_root_folder_id}"
 
   relative_destination="${destination#"$DEST_ROOT"/}"
   if [[ -z "$relative_destination" || "$relative_destination" == "$destination" ||
@@ -4758,9 +4866,9 @@ archive_source_collisions() {
       # or Shared Drive; matching objects must then prove one common real
       # parent ID in the returned metadata.
       provider_root=1
-      if [[ -n "$team_drive_id" ]]; then
-        provider_parent_id="$team_drive_id"
-        query="'$team_drive_id' in parents and trashed = false"
+      if [[ -n "$effective_root_id" ]]; then
+        provider_parent_id="$effective_root_id"
+        query="'$effective_root_id' in parents and trashed = false"
       else
         query="'root' in parents and trashed = false"
       fi
@@ -4788,8 +4896,8 @@ archive_source_collisions() {
         if [[ "$first_component" == "1" && "$uses_shared_with_me" == "1" ]]; then
           parent_query="sharedWithMe = true and name = $parent_literal and mimeType = 'application/vnd.google-apps.folder' and trashed = false"
         elif [[ "$first_component" == "1" ]]; then
-          if [[ -n "$team_drive_id" ]]; then
-            parent_query="'$team_drive_id' in parents and name = $parent_literal and mimeType = 'application/vnd.google-apps.folder' and trashed = false"
+          if [[ -n "$effective_root_id" ]]; then
+            parent_query="'$effective_root_id' in parents and name = $parent_literal and mimeType = 'application/vnd.google-apps.folder' and trashed = false"
           else
             parent_query="'root' in parents and name = $parent_literal and mimeType = 'application/vnd.google-apps.folder' and trashed = false"
           fi
@@ -4825,7 +4933,7 @@ archive_source_collisions() {
               --arg previous "$previous_parent_id" \
               --arg first "$first_component" \
               --arg shared "$uses_shared_with_me" \
-              --arg providerParent "$team_drive_id" '
+              --arg providerParent "$effective_root_id" '
                 if type != "array" then error("invalid folder query result")
                 else
                   [ .[]
@@ -5345,7 +5453,12 @@ archive_source_collisions() {
               "$objects_tsv" "$manifest_objects"
             return 1
           fi
-          : >"$verification_report"
+          if ! : >"$verification_report" 2>/dev/null; then
+            cleanup_temp_file "$verification_report" "$validated_json" \
+              "$objects_tsv" "$manifest_objects"
+            log "FEHLER: Das ID-Archiv eines Drive-Ordners konnte nicht geprueft werden."
+            return 1
+          fi
           verification_status=0
           run_rclone_with_progress "$label (ID-Pruefung)" "$phase" \
             rclone copy "$source" "$object_destination" \
@@ -5363,47 +5476,50 @@ archive_source_collisions() {
           nested_report="$LAST_RCLONE_COLLISION_REPORT"
           LAST_RCLONE_COLLISION_REPORT=""
           cleanup_temp_file "$nested_report"
-          if [[ "$verification_status" == "0" ]] &&
-             ! /usr/bin/grep -Eq '^[+*!][[:space:]]' "$verification_report" 2>/dev/null; then
+          grep_status=0
+          /usr/bin/grep -Eq '^[+*!][[:space:]]' "$verification_report" 2>/dev/null || grep_status=$?
+          if [[ "$verification_status" == "0" && "$grep_status" == "1" ]]; then
             break
           fi
-          if [[ "$verification_status" == "0" &&
-                "$catchup_attempt" -lt "$max_catchup_attempts" ]] &&
-             /usr/bin/grep -Eq '^[+*][[:space:]]' "$verification_report" 2>/dev/null &&
-             ! /usr/bin/grep -Eq '^![[:space:]]' "$verification_report" 2>/dev/null; then
-            catchup_attempt=$((catchup_attempt + 1))
-            log "Drive-Ordner hat sich waehrend des Kopierens geaendert; starte Nachkopier-Lauf ($catchup_attempt/$max_catchup_attempts)."
-            if ! validate_collision_archive_write_boundary \
-                "$archive_root" "$groups_root" "$objects_root" \
-                "$manifest_path" "$object_directory" "$object_destination" \
-                "$folder_backup_dir"; then
-              cleanup_temp_file "$verification_report" "$validated_json" \
-                "$objects_tsv" "$manifest_objects"
-              return 1
+          if [[ "$verification_status" == "0" && "$grep_status" == "0" &&
+                "$catchup_attempt" -lt "$max_catchup_attempts" ]]; then
+            error_grep_status=0
+            /usr/bin/grep -Eq '^![[:space:]]' "$verification_report" 2>/dev/null || error_grep_status=$?
+            if [[ "$error_grep_status" == "1" ]]; then
+              catchup_attempt=$((catchup_attempt + 1))
+              log "Drive-Ordner hat sich waehrend des Kopierens geaendert; starte Nachkopier-Lauf ($catchup_attempt/$max_catchup_attempts)."
+              if ! validate_collision_archive_write_boundary \
+                  "$archive_root" "$groups_root" "$objects_root" \
+                  "$manifest_path" "$object_directory" "$object_destination" \
+                  "$folder_backup_dir"; then
+                cleanup_temp_file "$verification_report" "$validated_json" \
+                  "$objects_tsv" "$manifest_objects"
+                return 1
+              fi
+              copy_status=0
+              run_rclone_with_progress "$label (ID-Archiv Nachkopie $catchup_attempt/$max_catchup_attempts)" "$phase" \
+                rclone copy "$source" "$object_destination" \
+                "${folder_options[@]}" "${id_source_options[@]}" \
+                "${RCLONE_OPTS[@]}" || copy_status=$?
+              if ! validate_collision_archive_write_boundary \
+                  "$archive_root" "$groups_root" "$objects_root" \
+                  "$manifest_path" "$object_directory" "$object_destination" \
+                  "$folder_backup_dir"; then
+                cleanup_temp_file "$verification_report" "$validated_json" \
+                  "$objects_tsv" "$manifest_objects"
+                return 1
+              fi
+              nested_report="$LAST_RCLONE_COLLISION_REPORT"
+              LAST_RCLONE_COLLISION_REPORT=""
+              cleanup_temp_file "$nested_report"
+              if [[ "$copy_status" != "0" ]]; then
+                cleanup_temp_file "$verification_report" "$validated_json" \
+                  "$objects_tsv" "$manifest_objects"
+                log "FEHLER: Eine gleichnamige Drive-ID konnte nicht separat gesichert werden."
+                return 1
+              fi
+              continue
             fi
-            copy_status=0
-            run_rclone_with_progress "$label (ID-Archiv Nachkopie $catchup_attempt/$max_catchup_attempts)" "$phase" \
-              rclone copy "$source" "$object_destination" \
-              "${folder_options[@]}" "${id_source_options[@]}" \
-              "${RCLONE_OPTS[@]}" || copy_status=$?
-            if ! validate_collision_archive_write_boundary \
-                "$archive_root" "$groups_root" "$objects_root" \
-                "$manifest_path" "$object_directory" "$object_destination" \
-                "$folder_backup_dir"; then
-              cleanup_temp_file "$verification_report" "$validated_json" \
-                "$objects_tsv" "$manifest_objects"
-              return 1
-            fi
-            nested_report="$LAST_RCLONE_COLLISION_REPORT"
-            LAST_RCLONE_COLLISION_REPORT=""
-            cleanup_temp_file "$nested_report"
-            if [[ "$copy_status" != "0" ]]; then
-              cleanup_temp_file "$verification_report" "$validated_json" \
-                "$objects_tsv" "$manifest_objects"
-              log "FEHLER: Eine gleichnamige Drive-ID konnte nicht separat gesichert werden."
-              return 1
-            fi
-            continue
           fi
           cleanup_temp_file "$verification_report" "$validated_json" \
             "$objects_tsv" "$manifest_objects"
@@ -5603,9 +5719,16 @@ copy_one() {
     phase="${COPY_INDEX}/${COPY_TOTAL}"
   fi
 
-  if ! validate_live_nas_destination; then
-    errors=$((errors + 1))
-    return
+  if [[ "$ENCRYPTION" == "rclone-crypt" ]]; then
+    if ! validate_live_nas_destination; then
+      errors=$((errors + 1))
+      return
+    fi
+  else
+    if ! validate_live_nas_destination "$dest"; then
+      errors=$((errors + 1))
+      return
+    fi
   fi
   if [[ "$ENCRYPTION" == "rclone-crypt" ]]; then
     validate_configured_apfs_target || apfs_target_status=$?
@@ -5640,6 +5763,11 @@ copy_one() {
       errors=$((errors + 1))
       return
     }
+    if ! validate_nas_destination_paths "$dest"; then
+      log "FEHLER: Angelegtes Kopierziel liegt nicht sicher auf dem NAS-Mountpunkt: $dest"
+      errors=$((errors + 1))
+      return
+    fi
     if ! validate_configured_apfs_target_paths "$dest"; then
       log "FEHLER: Angelegtes Kopierziel liegt nicht sicher auf dem APFS-Backup-Volume: $dest"
       errors=$((errors + 1))
@@ -5662,6 +5790,11 @@ copy_one() {
   if [[ "$VERSIONING" == "1" ]]; then
     if ! backup_dir="$(version_backup_dir_for "$dest")"; then
       log "FEHLER: Versionsziel konnte fuer '$dest' nicht sicher bestimmt werden."
+      errors=$((errors + 1))
+      return
+    fi
+    if [[ "$ENCRYPTION" != "rclone-crypt" ]] && ! validate_nas_destination_paths "$backup_dir"; then
+      log "FEHLER: Versionsziel liegt nicht sicher auf dem NAS-Mountpunkt: $backup_dir"
       errors=$((errors + 1))
       return
     fi

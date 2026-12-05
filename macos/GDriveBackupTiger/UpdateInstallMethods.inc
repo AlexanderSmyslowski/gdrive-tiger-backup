@@ -128,12 +128,10 @@ static NSTimeInterval const GDTUpdateCheckInterval = 24.0 * 60.0 * 60.0;
     NSString *directory = [[self updateWorkDirectory] stringByAppendingPathComponent:version];
     __weak typeof(self) weakSelf = self;
     [self.updateDownloader downloadVersion:version toDirectory:directory
-                                completion:^(NSString *packagePath, NSString *failureReason) {
+                                completion:^(NSString *packagePath, NSString *expectedSHA256, NSString *failureReason) {
         NSString *problem = failureReason;
-        NSString *expectedSHA256 = nil;
         if (packagePath && !problem) {
-            expectedSHA256 = GDTSHA256OfFile(packagePath);
-            if (!expectedSHA256.length) {
+            if (expectedSHA256.length != 64) {
                 problem = @"checksum_mismatch";
             } else {
                 problem = [weakSelf updatePackageProblemAtPath:packagePath];

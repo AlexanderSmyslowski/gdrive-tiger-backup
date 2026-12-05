@@ -303,14 +303,14 @@ willPerformHTTPRedirection:(NSHTTPURLResponse *)response
     NSURL *sumsURL = GDTUpdateAssetURL(version, @"SHA256SUMS.txt");
     NSURL *packageURL = GDTUpdateAssetURL(version, packageName);
     if (!sumsURL || !packageURL) {
-        completion(nil, @"invalid_version");
+        completion(nil, nil, @"invalid_version");
         return;
     }
     NSFileManager *manager = NSFileManager.defaultManager;
     [manager removeItemAtPath:directory error:nil];
     if (![manager createDirectoryAtPath:directory withIntermediateDirectories:YES
                              attributes:@{NSFilePosixPermissions: @0700} error:nil]) {
-        completion(nil, @"storage");
+        completion(nil, nil, @"storage");
         return;
     }
     NSString *sumsPath = [directory stringByAppendingPathComponent:@"SHA256SUMS.txt"];
@@ -320,25 +320,25 @@ willPerformHTTPRedirection:(NSHTTPURLResponse *)response
         NSString *sums = sumsOK ? [NSString stringWithContentsOfFile:sumsPath encoding:NSUTF8StringEncoding error:nil] : nil;
         NSString *expected = sums ? GDTExpectedSHA256(sums, packageName) : nil;
         if (!expected) {
-            completion(nil, sumsOK ? @"checksum_missing" : @"network");
+            completion(nil, nil, sumsOK ? @"checksum_missing" : @"network");
             return;
         }
         typeof(self) strongSelf = weakSelf;
         if (!strongSelf) {
-            completion(nil, @"cancelled");
+            completion(nil, nil, @"cancelled");
             return;
         }
         [strongSelf fetch:packageURL to:packagePath maxBytes:GDTMaximumPackageBytes completion:^(BOOL packageOK) {
             if (!packageOK) {
-                completion(nil, @"network");
+                completion(nil, nil, @"network");
                 return;
             }
             if (![GDTSHA256OfFile(packagePath) isEqualToString:expected]) {
                 [NSFileManager.defaultManager removeItemAtPath:packagePath error:nil];
-                completion(nil, @"checksum_mismatch");
+                completion(nil, nil, @"checksum_mismatch");
                 return;
             }
-            completion(packagePath, nil);
+            completion(packagePath, expected, nil);
         }];
     }];
 }

@@ -193,7 +193,7 @@ static BOOL GDTAppendANSIEscape(NSMutableData *decoded, NSString *value, NSUInte
     return YES;
 }
 
-static BOOL GDTIsSafeProfileID(NSString *profileID) {
+BOOL GDTIsSafeProfileID(NSString * _Nullable profileID) {
     if (![profileID isKindOfClass:NSString.class] || !profileID.length || profileID.length > 64) {
         return NO;
     }

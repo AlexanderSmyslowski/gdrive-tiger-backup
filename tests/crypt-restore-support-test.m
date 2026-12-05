@@ -284,6 +284,24 @@ int main(void) {
                 @"childrenAtRelativePath:error:", @"", &largeError);
             Assert(!largeError && largeListing.count == 30000,
                    @"production restore drains large rclone listings without a pipe deadlock");
+
+            NSString *stuckScript =
+                @"#!/bin/sh\n"
+                 "trap '' TERM\n"
+                 "(/bin/sleep 60) &\n"
+                 "/bin/sleep 60\n";
+            [stuckScript writeToFile:fakeRclone atomically:YES encoding:NSUTF8StringEncoding error:nil];
+            [fm setAttributes:@{NSFilePosixPermissions: @0755} ofItemAtPath:fakeRclone error:nil];
+            setenv("GDRIVE_RESTORE_COMMAND_TIMEOUT_SECONDS", "0.3", 1);
+            NSDate *timeoutStart = [NSDate date];
+            NSError *timeoutError = nil;
+            NSArray *timeoutListing = CallList(productionCatalog,
+                @"childrenAtRelativePath:error:", @"", &timeoutError);
+            NSTimeInterval elapsed = -[timeoutStart timeIntervalSinceNow];
+            unsetenv("GDRIVE_RESTORE_COMMAND_TIMEOUT_SECONDS");
+            Assert(timeoutListing.count == 0 && timeoutError != nil && elapsed < 8.0,
+                   @"production restore bounds termination even when child ignores SIGTERM and leaks stdout");
+
             setenv("PATH", originalPath.fileSystemRepresentation, 1);
         }
 

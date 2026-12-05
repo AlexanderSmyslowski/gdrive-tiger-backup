@@ -2,6 +2,7 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+FOUNDATION_EXPORT BOOL GDTIsSafeProfileID(NSString * _Nullable profileID);
 FOUNDATION_EXPORT NSString *GDTConfigPath(void);
 FOUNDATION_EXPORT NSString *GDTConfigPathForConfigDirectory(NSString *configDirectory);
 FOUNDATION_EXPORT NSString *GDTDecodeConfigValue(NSString *value);

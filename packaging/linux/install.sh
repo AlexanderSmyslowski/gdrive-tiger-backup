@@ -28,8 +28,15 @@ systemctl_user() {
 if [[ "${1:-}" == "--uninstall" ]]; then
   systemctl_user disable --now drive-backup.timer
   rm -f "$UNIT_DIR/drive-backup.service" "$UNIT_DIR/drive-backup.timer" \
-        "$BIN_DIR/drive-backup"
-  rm -rf "$SHARE_DIR"
+        "$BIN_DIR/drive-backup" \
+        "$SHARE_DIR/bin/backup-google-drive.sh" \
+        "$SHARE_DIR/lib/platform-linux.sh" \
+        "$SHARE_DIR/agent-skill/drive-backup-google-setup/SKILL.md"
+  rmdir "$SHARE_DIR/agent-skill/drive-backup-google-setup" \
+        "$SHARE_DIR/agent-skill" \
+        "$SHARE_DIR/bin" \
+        "$SHARE_DIR/lib" \
+        "$SHARE_DIR" 2>/dev/null || true
   systemctl_user daemon-reload
   say "Removed the program. Configuration (~/.config/drive-backup), history and"
   say "log (~/.local/state/drive-backup) and your backups are untouched."
@@ -38,13 +45,13 @@ fi
 
 # Dependencies. rclone's name transforms (1.70) keep NAS file names reversible.
 missing=()
-for tool in rclone jq findmnt cmp; do
+for tool in rclone jq findmnt cmp uuidgen; do
   command -v "$tool" >/dev/null 2>&1 || missing+=("$tool")
 done
 if (( ${#missing[@]} )); then
   say "Missing: ${missing[*]}"
   say "  Arch/Omarchy:  sudo pacman -S rclone jq util-linux diffutils"
-  say "  Debian/Ubuntu: sudo apt install jq util-linux diffutils  (rclone from https://rclone.org/install/)"
+  say "  Debian/Ubuntu: sudo apt install jq util-linux diffutils uuid-runtime  (rclone from https://rclone.org/install/)"
   exit 1
 fi
 rclone_version="$(rclone version 2>/dev/null | sed -n '1s/^rclone v\([0-9.]*\).*/\1/p')"

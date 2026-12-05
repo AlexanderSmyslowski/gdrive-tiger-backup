@@ -10,18 +10,6 @@ static NSError *GDTProfileError(NSInteger code, NSString *description) {
                            userInfo:@{NSLocalizedDescriptionKey: description}];
 }
 
-static BOOL GDTValidProfileID(NSString *profileID) {
-    if (![profileID isKindOfClass:NSString.class] || profileID.length > 64) {
-        return NO;
-    }
-    NSRegularExpression *expression = [NSRegularExpression
-        regularExpressionWithPattern:@"^[a-z0-9][a-z0-9-]{0,63}$"
-                             options:0 error:nil];
-    NSRange range = NSMakeRange(0, profileID.length);
-    NSTextCheckingResult *match = [expression firstMatchInString:profileID options:0 range:range];
-    return match && NSEqualRanges(match.range, range);
-}
-
 static NSString *GDTNormalizedProfileName(NSString *name) {
     if (![name isKindOfClass:NSString.class]) return nil;
     NSString *trimmed = [name stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
@@ -102,7 +90,7 @@ static NSString *GDTNormalizedProfileName(NSString *name) {
 }
 
 - (nullable NSString *)configPathForProfileID:(NSString *)profileID {
-    if (!GDTValidProfileID(profileID)) return nil;
+    if (!GDTIsSafeProfileID(profileID)) return nil;
     return [[self profilesDirectory]
         stringByAppendingPathComponent:[profileID stringByAppendingPathExtension:@"conf"]];
 }

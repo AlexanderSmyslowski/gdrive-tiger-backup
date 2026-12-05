@@ -230,10 +230,164 @@ test_postinstall_drops_privileges_and_checks_symlinks() {
   fi
 }
 
+test_config_parser_decodes_legacy_printf_q_and_single_quotes() {
+  local work="$TMP_ROOT/cfg-roundtrip"
+  mkdir -p "$work"
+  local cfg="$work/config"
+  cat >"$cfg" <<'EOF'
+GDRIVE_BACKUP_VOLUME=/mnt/Google\ Drive
+GDRIVE_BACKUP_DEST_ROOT='/mnt/Google Drive/Backups'\''s'
+GDRIVE_BACKUP_NAS_SUBDIR=$'Team\tBackup'
+EOF
+  chmod 600 "$cfg"
+
+  local out
+  out="$(bash -c '
+    set -euo pipefail
+    eval "$(sed -n "/^load_config_file()/,/^}/p" "$1")"
+    platform_stat_mode() { printf "600\n"; }
+    load_config_file "$2"
+    printf "%s\n%s\n%s\n" "$GDRIVE_BACKUP_VOLUME" "$GDRIVE_BACKUP_DEST_ROOT" "$GDRIVE_BACKUP_NAS_SUBDIR"
+  ' _ "$BACKUP_SCRIPT" "$cfg" 2>&1)"
+
+  local expected=$'/mnt/Google Drive\n/mnt/Google Drive/Backups\'s\nTeam\tBackup'
+  if [[ "$out" == "$expected" ]]; then
+    pass "config parser decodes legacy printf %q and single-quoted paths accurately"
+  else
+    fail "config parser round-trip mismatch: got [$out]"
+  fi
+}
+
+test_schedule_trigger_skips_when_schedule_is_manual() {
+  local work="$TMP_ROOT/manual-schedule"
+  local fake_bin="$work/bin"
+  mkdir -p "$fake_bin"
+  cat >"$fake_bin/rclone" <<'SH'
+#!/bin/bash
+touch "${FAKE_WORK:?}/rclone-ran"
+exit 0
+SH
+  cat >"$fake_bin/flock" <<'SH'
+#!/bin/bash
+exit 0
+SH
+  chmod +x "$fake_bin"/*
+
+  local summary="$work/last-run.status"
+  printf 'status=success\n' >"$summary"
+  local status=0
+  HOME="$work" \
+    FAKE_WORK="$work" \
+    GDRIVE_BACKUP_PATH="$fake_bin:/usr/bin:/bin:/usr/sbin:/sbin" \
+    GDRIVE_BACKUP_CONFIG=/dev/null \
+    GDRIVE_BACKUP_SCHEDULE=manual \
+    GDRIVE_BACKUP_TRIGGER=schedule \
+    GDRIVE_BACKUP_SUMMARY_STATE_FILE="$summary" \
+    GDRIVE_BACKUP_LOCK="$work/lock" \
+    GDRIVE_BACKUP_LOG="$work/backup.log" \
+    MOUNT_SETTLE_SECONDS=0 \
+    BACKUP_DISABLE_ANIMATION=1 \
+    "$BACKUP_SCRIPT" --run >/dev/null 2>&1 || status=$?
+
+  local body=""
+  [[ -f "$summary" ]] && body="$(<"$summary")"
+  if [[ "$status" == "0" && ! -e "$work/rclone-ran" &&
+        "$body" == "status=success" ]]; then
+    pass "schedule trigger skips without copying or overwriting summary when GDRIVE_BACKUP_SCHEDULE=manual"
+  else
+    fail "manual schedule trigger did not skip cleanly (status=$status body=$body)"
+  fi
+}
+
+test_macos_nas_mount_verifies_url_and_pins_identity() {
+  if [[ "$(uname -s)" != "Darwin" ]]; then
+    pass "macOS NAS share matching and mount pinning # SKIP macOS only"
+    return 0
+  fi
+  local work="$TMP_ROOT/macos-nas-pin"
+  local fake_bin="$work/bin"
+  mkdir -p "$fake_bin" "$work/nas"
+  cat >"$fake_bin/mount" <<'SH'
+#!/bin/bash
+printf '%s on %s (smbfs, nodev, nosuid)\n' "${FAKE_SRC:?}" "${FAKE_MOUNT:?}"
+SH
+  chmod +x "$fake_bin/mount"
+
+  local ok=1
+  # Matching URL passes; wrong share or wrong host fails; path-only mid-run swap fails.
+  bash -c '
+    set -euo pipefail
+    source "$1"
+    MOUNT_BIN="$2/mount"
+    NAS_MOUNT="$3"
+    FAKE_MOUNT="$3"
+    export FAKE_MOUNT
+
+    NAS_URL="smb://nas.local/Backups"
+    MACOS_NAS_MOUNT_IDENTITY=""
+    FAKE_SRC="//user@nas.local/Backups" nas_mount_is_verified || exit 11
+
+    MACOS_NAS_MOUNT_IDENTITY=""
+    if FAKE_SRC="//user@nas.local/OtherShare" nas_mount_is_verified; then exit 12; fi
+
+    MACOS_NAS_MOUNT_IDENTITY=""
+    if FAKE_SRC="//evil.local/Backups" nas_mount_is_verified; then exit 13; fi
+
+    # Path-only mode pins the first mount source and rejects a mid-run swap.
+    NAS_URL=""
+    MACOS_NAS_MOUNT_IDENTITY=""
+    FAKE_SRC="//user@nas.local/Backups" nas_mount_is_verified || exit 14
+    if FAKE_SRC="//user@nas.local/SwappedShare" nas_mount_is_verified; then exit 15; fi
+  ' _ "$ROOT/lib/platform-macos.sh" "$fake_bin" "$work/nas" || ok=0
+
+  if (( ok )); then
+    pass "macOS NAS verification matches configured server/share and pins mount identity"
+  else
+    fail "macOS NAS share matching/pinning check failed"
+  fi
+}
+
+test_validate_live_nas_destination_fails_when_dest_becomes_symlink() {
+  local work="$TMP_ROOT/live-nas-symlink"
+  mkdir -p "$work/nas" "$work/outside"
+  ln -s "$work/outside" "$work/nas/Backup"
+
+  local status=0
+  bash -c '
+    set -euo pipefail
+    BACKUP_TARGET=nas
+    DRY_RUN=0
+    NAS_MOUNT="$2/nas"
+    NAS_SUBDIR="Backup"
+    DEST_ROOT="$2/nas/Backup"
+    GDRIVE_BACKUP_NAS_RECHECK_SECONDS=0
+    RUN_STATE_REASON=""
+    log() { :; }
+    nas_mount_is_verified() { return 0; }
+    platform_stat_device() { printf "42\n"; }
+    eval "$(sed -n "/^canonical_existing_directory()/,/^}/p" "$1")"
+    eval "$(sed -n "/^canonical_existing_ancestor()/,/^}/p" "$1")"
+    eval "$(sed -n "/^path_has_existing_symlink_component()/,/^}/p" "$1")"
+    eval "$(sed -n "/^validate_nas_destination_paths()/,/^}/p" "$1")"
+    eval "$(sed -n "/^validate_live_nas_destination()/,/^}/p" "$1")"
+    validate_live_nas_destination "$DEST_ROOT"
+  ' _ "$BACKUP_SCRIPT" "$work" >/dev/null 2>&1 || status=$?
+
+  if [[ "$status" != "0" ]]; then
+    pass "validate_live_nas_destination fails closed when destination becomes a symlink"
+  else
+    fail "validate_live_nas_destination returned success despite symlinked destination"
+  fi
+}
+
 test_config_parser_never_executes_shell_and_blocks_overrides
 test_config_parser_rejects_group_writable_and_symlink
+test_config_parser_decodes_legacy_printf_q_and_single_quotes
 test_nas_subdir_traversal_and_symlink_escape_rejected
 test_nas_embedded_password_rejected_across_schemes_and_encoding
+test_macos_nas_mount_verifies_url_and_pins_identity
+test_validate_live_nas_destination_fails_when_dest_becomes_symlink
+test_schedule_trigger_skips_when_schedule_is_manual
 test_linux_cli_rejects_invalid_remote_name
 test_postinstall_drops_privileges_and_checks_symlinks
 
