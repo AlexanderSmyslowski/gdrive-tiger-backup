@@ -1,5 +1,15 @@
 # Changelog
 
+## v2.11.4 - 2026-12-05
+
+Security hardening, macOS/Linux reliability fixes, and cleanup following independent multi-model code reviews.
+
+- Security (Mac updater): `GDTUpdateDownloader` now hands the `SHA256SUMS.txt`-verified digest directly to the privileged root-staging verification step instead of recomputing it from the user-writable cache file, and the root staging check explicitly exits on symlinks or non-regular files.
+- Security (Engine & macOS NAS): fixed `validate_live_nas_destination()` so exhausted path checks fail closed instead of returning success, added `validate_nas_destination_tree()` (shared `tree_stays_on_device()`) to block nested mounts before NAS quarantine deletion, and added macOS NAS URL host/share matching (including Bonjour `._smb._tcp.local.` normalization, percent-decoding, and host-only URLs) plus per-run mount identity pinning.
+- Fix (Engine & Drive-ID collisions): resolved configured remote `root_folder_id` during collision queries instead of hardcoding `'root'`, checked explicit `grep` exit status in the folder verification catch-up loop so unreadable reports fail closed, fixed `%q` and single-quoted config value round-tripping across Bash 3.2 and 5, and skipped schedule-triggered runs when `GDRIVE_BACKUP_SCHEDULE=manual` is explicitly set.
+- Fix (Mac app): avoided `launchctl bootout/bootstrap` on unchanged or actively running scheduled backups when saving setup settings, bounded encrypted restore command termination (SIGTERM grace, SIGKILL escalation, async reap, bounded pipe drain), and deduplicated restore destination naming, profile-ID validation, and safe failure-reason allowlists.
+- Fix (Linux CLI, installer & CI): preserved existing config keys and verified `rclone-crypt` alignment on `drive-backup setup` reruns, disabled the systemd timer in `manual` mode, switched `findmnt` parsing in setup to `--json`, accepted FAT/exFAT/NTFS filesystem UUIDs alongside RFC 4122 UUIDs, made `install.sh --uninstall` remove only installed files and empty directories, checked for `uuidgen` during Linux install, and fetched the remote tracking branch before `--force-with-lease` in `check-bundled-tools.yml`.
+
 ## v2.11.3 - 2026-12-04
 
 Resilience fixes for Drive-ID collision archiving and release/CI downloads.
