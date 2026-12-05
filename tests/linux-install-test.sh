@@ -68,11 +68,15 @@ fi
 
 mkdir -p "$WORK/home/.config/drive-backup"
 printf 'GDRIVE_BACKUP_SCHEDULE=daily\n' >"$WORK/home/.config/drive-backup/config"
+printf 'keep me\n' >"$WORK/home/.local/share/drive-backup/unrelated-user-file.txt"
 if run_installer --uninstall >/dev/null 2>&1 &&
-   [[ ! -e "$WORK/home/.local/share/drive-backup" && ! -e "$WORK/home/.local/bin/drive-backup" &&
+   [[ ! -e "$WORK/home/.local/share/drive-backup/bin/backup-google-drive.sh" &&
+      ! -e "$WORK/home/.local/share/drive-backup/lib/platform-linux.sh" &&
+      ! -e "$WORK/home/.local/bin/drive-backup" &&
       ! -e "$WORK/home/.config/systemd/user/drive-backup.timer" &&
+      -f "$WORK/home/.local/share/drive-backup/unrelated-user-file.txt" &&
       -f "$WORK/home/.config/drive-backup/config" ]]; then
-  pass "uninstall removes the program and keeps the configuration"
+  pass "uninstall removes only installed files and preserves unrelated files and configuration"
 else
   fail "uninstall"
 fi

@@ -39,6 +39,7 @@ FOUNDATION_EXPORT NSString * _Nullable GDTUpdateSignatureProblem(int status, NSS
                                                                  NSString *trustedTeamID);
 
 typedef void (^GDTUpdateDownloadCompletion)(NSString * _Nullable packagePath,
+                                            NSString * _Nullable expectedSHA256,
                                             NSString * _Nullable failureReason);
 
 @interface GDTUpdateDownloader : NSObject <NSURLSessionTaskDelegate>

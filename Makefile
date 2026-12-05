@@ -140,7 +140,8 @@ test-native: test-test-application-support
 		./scripts/trash-path.sh "$$ACCESSIBILITY_TEST_BIN"
 	@set -e; STATUS_SUPPORT_TEST_BIN="$$(/usr/bin/mktemp "$${TMPDIR:-/tmp}/gdrive-status-support-test.XXXXXX")"; \
 		clang $(OBJC_FLAGS) -framework Foundation -I macos/GDriveBackupTiger \
-			tests/status-support-test.m macos/GDriveBackupTiger/BackupStatusSupport.m \
+			tests/status-support-test.m macos/GDriveBackupTiger/ConfigSupport.m \
+			macos/GDriveBackupTiger/BackupStatusSupport.m \
 			-o "$$STATUS_SUPPORT_TEST_BIN"; \
 		"$$STATUS_SUPPORT_TEST_BIN"; \
 		./scripts/trash-path.sh "$$STATUS_SUPPORT_TEST_BIN"

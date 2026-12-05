@@ -44,15 +44,97 @@ ask() {
   fi
 }
 
+shell_single_quote() {
+  local value="$1" sq="'" rep="'\\''"
+  printf "'%s'" "${value//$sq/$rep}"
+}
+
+read_existing_config_value() {
+  local want_key="$1" line raw decoded i ch next value
+  [[ -f "$CONFIG_FILE" && ! -L "$CONFIG_FILE" ]] || return 1
+  local found=0
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line="${line%$'\r'}"
+    [[ "$line" =~ ^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*)=(.*)$ ]] || continue
+    [[ "${BASH_REMATCH[1]}" == "$want_key" ]] || continue
+    raw="${BASH_REMATCH[2]}"
+    value=""
+    if [[ "$raw" == "'"*"'" && "${#raw}" -ge 2 ]]; then
+      decoded="${raw:1:${#raw}-2}"
+      local sq_esc="'\\''" sq="'"
+      value="${decoded//"$sq_esc"/$sq}"
+    elif [[ "$raw" == '"'*'"' && "${#raw}" -ge 2 ]]; then
+      decoded="${raw:1:${#raw}-2}"
+      i=0
+      while (( i < ${#decoded} )); do
+        ch="${decoded:i:1}"
+        if [[ "$ch" == "\\" && $((i + 1)) -lt ${#decoded} ]]; then
+          next="${decoded:i+1:1}"
+          case "$next" in
+            \"|\\|\$|\`) value+="$next"; i=$((i + 2)); continue ;;
+          esac
+        fi
+        value+="$ch"
+        i=$((i + 1))
+      done
+    else
+      decoded="$raw"
+      while [[ "$decoded" == *[[:space:]] && "$decoded" != *\\[[:space:]] ]]; do
+        decoded="${decoded%?}"
+      done
+      i=0
+      while (( i < ${#decoded} )); do
+        ch="${decoded:i:1}"
+        if [[ "$ch" == "\\" && $((i + 1)) -lt ${#decoded} ]]; then
+          value+="${decoded:i+1:1}"
+          i=$((i + 2))
+          continue
+        fi
+        value+="$ch"
+        i=$((i + 1))
+      done
+    fi
+    found=1
+  done <"$CONFIG_FILE"
+  (( found )) || return 1
+  printf '%s' "$value"
+}
+
 write_config() {
-  local key
+  local entry key val line existing_key
+  local -a managed_keys=(
+    RCLONE_REMOTE GDRIVE_BACKUP_TARGET GDRIVE_BACKUP_NAS_MOUNT GDRIVE_BACKUP_NAS_SUBDIR
+    GDRIVE_BACKUP_NAS_URL GDRIVE_BACKUP_VOLUME GDRIVE_BACKUP_VOLUME_UUID
+    GDRIVE_BACKUP_DEST_ROOT GDRIVE_BACKUP_SCHEDULE GDRIVE_BACKUP_VERSIONING
+    GDRIVE_BACKUP_RETENTION GDRIVE_BACKUP_CONFIRM
+  )
   (umask 077 && mkdir -p "$CONFIG_DIR")
   local tmp
   tmp="$(mktemp "$CONFIG_FILE.XXXXXX")"
   {
     printf '# Written by "drive-backup setup". Shell syntax, one KEY=value per line.\n'
-    for key in "$@"; do
-      printf '%s=%q\n' "${key%%=*}" "${key#*=}"
+    if [[ -f "$CONFIG_FILE" && ! -L "$CONFIG_FILE" ]]; then
+      while IFS= read -r line || [[ -n "$line" ]]; do
+        line="${line%$'\r'}"
+        [[ "$line" =~ ^[[:space:]]*(#.*)?$ ]] && continue
+        if [[ "$line" =~ ^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*)= ]]; then
+          existing_key="${BASH_REMATCH[1]}"
+          local skip=0 managed
+          for managed in "${managed_keys[@]}"; do
+            if [[ "$existing_key" == "$managed" ]]; then
+              skip=1
+              break
+            fi
+          done
+          (( skip )) && continue
+          printf '%s\n' "$line"
+        fi
+      done <"$CONFIG_FILE"
+    fi
+    for entry in "$@"; do
+      key="${entry%%=*}"
+      val="${entry#*=}"
+      printf '%s=%s\n' "$key" "$(shell_single_quote "$val")"
     done
   } >"$tmp"
   chmod 600 "$tmp"
@@ -292,6 +374,24 @@ setup() {
       ;;
   esac
 
+  local existing_encryption="" existing_crypt_remote=""
+  existing_encryption="$(read_existing_config_value GDRIVE_BACKUP_ENCRYPTION || true)"
+  existing_crypt_remote="$(read_existing_config_value GDRIVE_BACKUP_CRYPT_REMOTE || true)"
+  if [[ "$existing_encryption" == "rclone-crypt" ]]; then
+    [[ -n "$existing_crypt_remote" ]] ||
+      die "existing config enables rclone-crypt without GDRIVE_BACKUP_CRYPT_REMOTE; fix $CONFIG_FILE before rerunning setup"
+    local crypt_target="" resolved_dest="" resolved_crypt=""
+    crypt_target="$(rclone config dump 2>/dev/null | jq -r --arg r "${existing_crypt_remote%:}" \
+      'if type == "object" and (.[$r].type? == "crypt") then (.[$r].remote // empty) else empty end' 2>/dev/null || true)"
+    [[ -n "$crypt_target" ]] ||
+      die "existing rclone-crypt remote \"$existing_crypt_remote\" could not be verified; refusing to overwrite encrypted config"
+    resolved_dest="$(readlink -f -- "$destination" 2>/dev/null || printf '%s' "$destination")"
+    resolved_crypt="$(readlink -f -- "$crypt_target" 2>/dev/null || printf '%s' "$crypt_target")"
+    if [[ "$resolved_crypt" != "$resolved_dest" && "$resolved_crypt" != "${resolved_dest%/}/"* ]]; then
+      die "existing rclone-crypt remote \"$existing_crypt_remote\" points to \"$crypt_target\", outside chosen destination \"$destination\"; refusing to weaken encryption"
+    fi
+  fi
+
   # 3. Schedule.
   local schedule
   read -r -p $'\nBack up automatically every day from 20:00 (missed days are caught up)? [Y/n]: ' schedule
@@ -313,6 +413,11 @@ setup() {
       printf 'Could not reach the systemd user session. Enable the schedule later with:\n'
       printf '  systemctl --user enable --now drive-backup.timer\n'
     fi
+  else
+    if command -v systemctl >/dev/null; then
+      systemctl --user disable --now drive-backup.timer 2>/dev/null || true
+    fi
+    printf 'Automatic schedule disabled (manual mode).\n'
   fi
   printf '\nNext: "drive-backup check" for a dry run, then "drive-backup run".\n'
 }
