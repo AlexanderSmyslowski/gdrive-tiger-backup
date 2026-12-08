@@ -143,18 +143,7 @@ The package installs:
 - `/usr/local/libexec/gdrive-tiger-backup/` with the bundled rclone and jq, their licenses, and the engine's macOS platform file `lib/platform-macos.sh`
 - `~/Library/LaunchAgents/com.commcats.gdrivebackup.plist` for the currently logged-in user
 
-The package is currently unsigned because the project does not yet have an Apple Developer ID Installer certificate. If macOS says it cannot verify the package:
-
-1. Click `Done`, not `Move to Trash`.
-2. Open `System Settings > Privacy & Security`.
-3. Scroll to `Security` and click `Open Anyway` for the downloaded GDrive Backup Tiger package.
-4. Confirm with `Open Anyway`, then install the package.
-
-Advanced users can also remove the download quarantine flag before opening. Replace `VERSION` with the version of the package actually downloaded:
-
-```bash
-xattr -d com.apple.quarantine "$HOME/Downloads/GDrive-Backup-Tiger-VERSION.pkg"
-```
+Official release packages (starting with `v2.12.0`) are signed with Apple Developer ID (`KV679G5RVM`), notarized by Apple, and stapled so macOS Gatekeeper verifies them automatically without manual overrides. If you build an unsigned development package yourself from source, open it via `System Settings > Privacy & Security > Open Anyway` or remove its download quarantine attribute with `xattr -d com.apple.quarantine`.
 
 ### Install from source
 

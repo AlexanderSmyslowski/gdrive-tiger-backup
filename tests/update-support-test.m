@@ -152,11 +152,13 @@ int main(void) {
                @"file checksums are SHA-256 in lowercase hex");
         [NSFileManager.defaultManager removeItemAtPath:file error:nil];
         NSString *signed_ = @"Package \"x.pkg\":\n   Status: signed by a developer certificate issued by Apple for distribution\n"
-            @"   Certificate Chain:\n    1. Developer ID Installer: Example Maker (ABCDE12345)\n";
+            @"   Certificate Chain:\n    1. Developer ID Installer: Alexander Smyslowski (KV679G5RVM)\n";
+        Assert([GDTUpdateTrustedTeamID isEqualToString:@"KV679G5RVM"],
+               @"the updater pins the project Apple Developer ID team");
         Assert(GDTUpdateSignatureProblem(1, @"Status: no signature", @"") == nil &&
-               GDTUpdateSignatureProblem(0, signed_, @"ABCDE12345") == nil &&
+               GDTUpdateSignatureProblem(0, signed_, @"KV679G5RVM") == nil &&
                [GDTUpdateSignatureProblem(0, signed_, @"ZZZZZ99999") isEqualToString:@"untrusted_signature"] &&
-               [GDTUpdateSignatureProblem(1, @"Status: no signature", @"ABCDE12345") isEqualToString:@"unsigned"],
+               [GDTUpdateSignatureProblem(1, @"Status: no signature", @"KV679G5RVM") isEqualToString:@"unsigned"],
                @"once a team ID is set, only packages signed by that team are accepted");
     }
 

@@ -60,12 +60,9 @@ Prefer 2005? Switch the look to Tiger under Settings or the View menu.
 
 ## Quick start
 
-1. **Install the app.** Download the `.pkg` installer from the
+1. **Install the app.** Download the Apple-notarized `.pkg` installer from the
    [latest release](https://github.com/AlexanderSmyslowski/gdrive-tiger-backup/releases/latest)
-   and double-click it. Because the package is not signed by Apple yet, macOS
-   first says it cannot verify it: click **Done** (not *Move to Trash*), open
-   **System Settings › Privacy & Security**, click **Open Anyway** next to the
-   package, and confirm.
+   and double-click it to install.
 2. **Set up in the app.** Open *GDrive Backup Tiger*, click **Set up backup …**,
    click **Connect Google**, choose an external disk or your NAS and a
    schedule, then **Save**. Connecting walks you once through creating your own
@@ -81,22 +78,17 @@ their updates.
 Or install via [Homebrew](https://github.com/AlexanderSmyslowski/homebrew-tap):
 
 ```bash
-brew install --cask --no-quarantine alexandersmyslowski/tap/gdrive-backup-tiger
+brew install --cask alexandersmyslowski/tap/gdrive-backup-tiger
 ```
-
-(`--no-quarantine` is only needed until Apple Developer ID notarization is live.)
 
 **On Linux or Omarchy?** See [Drive Backup for Linux](docs/linux.md) and the
 [Omarchy 4 bar widget & panel](https://github.com/AlexanderSmyslowski/omarchy-drive-backup).
 
 ### Schnellstart (Deutsch)
 
-1. **App installieren:** Das `.pkg`-Installationspaket von der
+1. **App installieren:** Das von Apple notarisierte `.pkg`-Installationspaket von der
    [aktuellen Release-Seite](https://github.com/AlexanderSmyslowski/gdrive-tiger-backup/releases/latest)
-   laden und doppelklicken. Meldet macOS, das Paket könne nicht überprüft
-   werden: **Fertig** wählen (nicht *In den Papierkorb*), **Systemeinstellungen
-   › Datenschutz & Sicherheit** öffnen, bei dem Paket **Dennoch öffnen** klicken
-   und bestätigen.
+   laden und per Doppelklick installieren.
 2. **In der App einrichten:** *GDrive Backup Tiger* öffnen, **Backup einrichten …**
    wählen, **Mit Google verbinden** klicken, externe Festplatte oder NAS und
    Zeitplan wählen, **Speichern**. Beim Verbinden führt die App einmalig durch
@@ -110,9 +102,9 @@ brew install --cask --no-quarantine alexandersmyslowski/tap/gdrive-backup-tiger
 Sind Homebrew-Versionen installiert, nutzen App und Backup-Routine diese und
 behalten so deren Updates.
 
-Current release: `v2.11.4` with hardened updater checksum handoff, macOS NAS share matching and identity pinning, non-disruptive schedule saving, Linux setup and exFAT/NTFS UUID fixes, catch-up retries for actively changing duplicate Drive folders, security hardening across the installer, updater, engine, and Restore, a choice of look (Modern, or Tiger as in Mac OS X 10.4), Drive Backup for Linux with an Omarchy plugin (see `docs/linux.md`), your own Google connection set up from the app (an assistant for the Google Cloud console, because Google is retiring rclone's shared client), updates installed from the app (daily check, verified download, macOS administrator prompt), a history of completed backups per destination (named drives, SSD/HDD, expandable runs), setup that needs no Terminal (Google sign-in from the app, rclone and jq included in the installer), plain-language status and setup texts, automatic catch-up of missed daily backups, NAS mounting without a Keychain grant after each update, a watchdog that stops a copy when the NAS disappears, early detection of missing macOS privacy access, no more Trash or destination clutter, one-run destination selection in the main window, automatic NAS retries that wait for another backup to finish, a fail-closed APFS volume-creation contract, macOS-15-compatible physical-disk identity in external-backup confirmations, visible aggregate check activity when a byte total is unavailable, quiet recovery confirmations and opt-in routine success notifications, a truthful running state for automatic retries, private current-phase progress in the overview and menu bar, silent authenticated and guest SMB mounting, one current persistent automatic-failure alert, a safe retry for transient NAS read failures, passive handling of unknown external disks, verified APFS and NAS identity, one coherent Dock presence, optional end-to-end `rclone crypt` backups, retained versions, verified recovery, named profiles, diagnostics, and a persistent menu bar overview.
+Current release: `v2.12.0` with Apple Developer ID signing and notarization, updater Team ID pinning (`KV679G5RVM`), hardened updater checksum handoff, macOS NAS share matching and identity pinning, non-disruptive schedule saving, Linux setup and exFAT/NTFS UUID fixes, catch-up retries for actively changing duplicate Drive folders, security hardening across the installer, updater, engine, and Restore, a choice of look (Modern, or Tiger as in Mac OS X 10.4), Drive Backup for Linux with an Omarchy plugin (see `docs/linux.md`), your own Google connection set up from the app (an assistant for the Google Cloud console, because Google is retiring rclone's shared client), updates installed from the app (daily check, verified download, macOS administrator prompt), a history of completed backups per destination (named drives, SSD/HDD, expandable runs), setup that needs no Terminal (Google sign-in from the app, rclone and jq included in the installer), plain-language status and setup texts, automatic catch-up of missed daily backups, NAS mounting without a Keychain grant after each update, a watchdog that stops a copy when the NAS disappears, early detection of missing macOS privacy access, no more Trash or destination clutter, one-run destination selection in the main window, automatic NAS retries that wait for another backup to finish, a fail-closed APFS volume-creation contract, macOS-15-compatible physical-disk identity in external-backup confirmations, visible aggregate check activity when a byte total is unavailable, quiet recovery confirmations and opt-in routine success notifications, a truthful running state for automatic retries, private current-phase progress in the overview and menu bar, silent authenticated and guest SMB mounting, one current persistent automatic-failure alert, a safe retry for transient NAS read failures, passive handling of unknown external disks, verified APFS and NAS identity, one coherent Dock presence, optional end-to-end `rclone crypt` backups, retained versions, verified recovery, named profiles, diagnostics, and a persistent menu bar overview.
 
-The release installer is `GDrive-Backup-Tiger-2.11.4.pkg`, accompanied by `SHA256SUMS.txt` on the [release page](https://github.com/AlexanderSmyslowski/gdrive-tiger-backup/releases/tag/v2.11.4). It is unsigned; see the Gatekeeper instructions below. Fresh-account installation and dry-run tests on macOS 13 and the current macOS release have not yet been completed; CI checks deployment metadata and both binary architectures, not that runtime coverage.
+The release installer is `GDrive-Backup-Tiger-2.12.0.pkg`, signed with Apple Developer ID (`KV679G5RVM`), notarized by Apple, and accompanied by `SHA256SUMS.txt` on the [release page](https://github.com/AlexanderSmyslowski/gdrive-tiger-backup/releases/tag/v2.12.0). Fresh-account installation and dry-run tests on macOS 13 and the current macOS release have not yet been completed; CI checks deployment metadata and both binary architectures, not that runtime coverage.
 
 ## Requirements
 
