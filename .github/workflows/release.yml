@@ -16,7 +16,7 @@ jobs:
   validate-build-release:
     name: Validate, build, and publish
     runs-on: macos-15
-    timeout-minutes: 25
+    timeout-minutes: 60
 
     steps:
       - name: Check out tagged source
