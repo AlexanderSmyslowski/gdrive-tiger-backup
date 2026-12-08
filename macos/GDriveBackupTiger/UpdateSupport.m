@@ -148,9 +148,8 @@ willPerformHTTPRedirection:(NSHTTPURLResponse *)response
 
 @end
 
-// Empty until the project has an Apple Developer ID; then set to its team ID
-// so only packages signed by that team are installed.
-NSString * const GDTUpdateTrustedTeamID = @"";
+// Apple Developer ID team ID; only installer packages signed by this team are installed.
+NSString * const GDTUpdateTrustedTeamID = @"KV679G5RVM";
 
 static NSString * const GDTUpdateDownloadPrefix =
     @"/AlexanderSmyslowski/gdrive-tiger-backup/releases/download/";
@@ -225,7 +224,8 @@ NSString *GDTUpdateSignatureProblem(int status, NSString *output, NSString *trus
     NSString *team = [NSString stringWithFormat:@"(%@)", trustedTeamID];
     for (NSString *line in [output componentsSeparatedByString:@"\n"]) {
         if ([line containsString:@"Developer ID Installer:"]) {
-            return [line hasSuffix:team] ? nil : @"untrusted_signature";
+            NSString *trimmed = [line stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+            return [trimmed hasSuffix:team] ? nil : @"untrusted_signature";
         }
     }
     return @"untrusted_signature";

@@ -1,5 +1,13 @@
 # Changelog
 
+## v2.12.0 - 2026-12-08
+
+Apple Developer ID signing, notarization, and updater signature pinning for macOS releases.
+
+- Release & Security (macOS): official `.pkg` releases are now signed with Apple Developer ID Application and Developer ID Installer certificates (`KV679G5RVM`), built with hardened runtime and secure timestamps (including the bundled universal `rclone` and `jq` binaries), notarized by Apple, and stapled for offline Gatekeeper verification.
+- Security (Mac updater): pinned `GDTUpdateTrustedTeamID` to `KV679G5RVM` so future in-app updates accept only installer packages signed by the project's Apple Developer ID Installer certificate (verified both before prompting and again under root staging).
+- Docs & Homebrew: removed macOS Gatekeeper bypass instructions and `--no-quarantine` from the quick start and Homebrew installation command.
+
 ## v2.11.4 - 2026-12-05
 
 Security hardening, macOS/Linux reliability fixes, and cleanup following independent multi-model code reviews.

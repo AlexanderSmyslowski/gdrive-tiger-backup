@@ -2,14 +2,14 @@
 
 Ready-to-use drafts for promoting **GDrive Backup Tiger** (`AlexanderSmyslowski/gdrive-tiger-backup`) and **Drive Backup for Omarchy** (`AlexanderSmyslowski/omarchy-drive-backup`).
 
-Tone rule across every channel: **honest, concrete, zero marketing fluff.** State what it does, what it builds on (`rclone`), and what its current limits are (e.g., unsigned macOS `.pkg` until Apple Developer ID notarization is live).
+Tone rule across every channel: **honest, concrete, zero marketing fluff.** State what it does, what it builds on (`rclone`), and what its current limits are (e.g., fresh-account macOS 13 runtime coverage is still manual/ongoing).
 
 ---
 
 ## Pre-flight Checklist (5 minutes before posting)
 
 - [ ] Upload `social-preview.png` in `omarchy-drive-backup` → **Settings › General › Social preview** (`gdrive-tiger-backup` already has `docs/images/social-preview.png`).
-- [ ] Decide whether to wait for Apple Developer ID notarization (Step 2 of `docs/public-launch-plan.md`) before **Wave 2** (`r/macapps` and **Show HN**). Wave 1 (Omarchy / Linux / rclone) does **not** need to wait for Apple notarization!
+- [x] Apple Developer ID signing and notarization are live (`v2.12.0`, Team ID `KV679G5RVM`), so Wave 2 (`r/macapps` and **Show HN**) is unblocked.
 - [ ] Record a 15–20 second screen clip (optional, high leverage for `r/macapps` and X): switch Modern ↔ Tiger 10.4 look, expand a destination history, click *Start backup*.
 - [ ] Plan 2–3 hours after posting Wave 2 to answer every comment promptly and candidly.
 
@@ -102,9 +102,7 @@ Not affiliated with rclone — just standing on its shoulders. Feedback and edge
 
 ---
 
-## Wave 2 — Main Launch (ideally right after Apple Developer ID notarization is live)
-
-> **Note:** If you launch before notarization is live, keep the one-line note about unsigned builds (`--no-quarantine` in Homebrew / *Privacy & Security → Open Anyway*) so nobody is surprised. Once notarized, remove that caveat from every draft below!
+## Wave 2 — Main Launch (ready now that Apple Developer ID notarization is live)
 
 ### 2A. Reddit: `r/macapps`
 
@@ -122,10 +120,10 @@ Hey r/macapps!
 I built **GDrive Backup Tiger** because Google Drive for desktop is sync, not backup — delete a folder by mistake (or get hit by ransomware) and the change syncs straight to the cloud.
 
 GitHub (MIT, free): https://github.com/AlexanderSmyslowski/gdrive-tiger-backup
-Homebrew: `brew install --cask --no-quarantine alexandersmyslowski/tap/gdrive-backup-tiger` *(drop `--no-quarantine` once notarized)*
+Homebrew: `brew install --cask alexandersmyslowski/tap/gdrive-backup-tiger`
 
 **What it does:**
-- Native AppKit app (macOS 13+, universal binary, no Electron, no subscriptions, no telemetry)
+- Native AppKit app (macOS 13+, universal binary, Apple Developer ID signed & notarized, no Electron, no subscriptions, no telemetry)
 - Backs up My Drive, Shared Drives, and Shared with me to an external APFS disk or SMB NAS
 - Read-only Google Drive access — it can never delete or alter anything in your Drive
 - Keeps earlier versions of changed/deleted files and lets you restore them from the app with an integrity check
@@ -133,8 +131,6 @@ Homebrew: `brew install --cask --no-quarantine alexandersmyslowski/tap/gdrive-ba
 - Walks you through creating your own free Google Cloud OAuth client in ~3 minutes (no Terminal required; `rclone` and `jq` are bundled)
 - Available in 7 languages (EN, DE, FR, ES, JA, YUE, KO)
 - And yes — if you miss 2005, you can flip the entire UI to a **Mac OS X 10.4 Tiger** theme (pinstripes, glossy blue Aqua buttons, green status orb) in Settings or the View menu.
-
-*(Honest heads-up: Apple Developer ID enrollment is currently in verification, so the current `.pkg` is unsigned — README and Homebrew caveats show the quick Gatekeeper step until notarized builds ship.)*
 
 Happy to answer any questions or take feature requests!
 ```
@@ -168,7 +164,7 @@ A few design choices I'd love feedback on:
 
 4. Native AppKit + optional Mac OS X 10.4 Tiger mode: It's a lightweight native macOS app (no Electron), plus a Linux CLI/systemd edition with an Omarchy 4 bar widget (https://github.com/AlexanderSmyslowski/omarchy-drive-backup). And because life is short, there's a toggle in the View menu to switch the UI to classic 2005 Tiger Aqua.
 
-One caveat up front: Apple Developer ID verification is still pending, so `v2.11.4` is unsigned for now (SHA-256 checksums + Homebrew tap are in the README).
+The macOS `.pkg` installer (`v2.12.0`) is signed with Apple Developer ID and notarized, with SHA-256 checksums and a Homebrew tap in the README.
 
 Repo: https://github.com/AlexanderSmyslowski/gdrive-tiger-backup
 Happy to answer questions about the rclone/SMB/OAuth/AppKit details!

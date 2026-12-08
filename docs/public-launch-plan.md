@@ -47,14 +47,15 @@ than a late launch.
 More urgent since the updater: without a stable signature every automatic
 update costs the user permission prompts and can block a scheduled start.
 
-- [~] Enroll in the Apple Developer Program (paid 2026-11-27; Apple's
-  identity verification is pending).
-- [ ] Create `Developer ID Application` and `Developer ID Installer`
-  certificates and a notarization profile (see `docs/signing-and-release.md`).
-- [ ] Switch the release workflow to signed and notarized packages; remove the
-  Gatekeeper instructions from the README only then.
-- [ ] Set `GDTUpdateTrustedTeamID` in `UpdateSupport.m`, so the updater accepts
-  only packages signed by the project's team.
+- [x] Enroll in the Apple Developer Program (approved 2026-12-08, Team ID
+  `KV679G5RVM`).
+- [x] Create `Developer ID Application` and `Developer ID Installer`
+  certificates and an App Store Connect API notarization key (see
+  `docs/signing-and-release.md`).
+- [x] Switch the release workflow to signed and notarized packages (`v2.12.0`)
+  and remove the Gatekeeper instructions from the README.
+- [x] Set `GDTUpdateTrustedTeamID` to `KV679G5RVM` in `UpdateSupport.m`, so the
+  updater accepts only packages signed by the project's team.
 
 ## 3. First run on a Mac that is not the maintainer's
 
@@ -104,9 +105,9 @@ Ready-to-post copy and rollout order live in `docs/launch-posts.md`.
   "Show HN" on Hacker News, r/macapps, X / Bluesky / Mastodon.
 - [ ] Wave 3 (evergreen): Awesome-lists (`awesome-mac`, `awesome-backup`),
   AlternativeTo, MacUpdate, German Mac sites (Mac & i / heise, iFun, Macwelt).
-- [~] Homebrew cask: tap live at `AlexanderSmyslowski/homebrew-tap` (drop
-  `--no-quarantine` once releases are signed; submit to `homebrew-cask` once
-  popular enough).
+- [x] Homebrew cask: tap live at `AlexanderSmyslowski/homebrew-tap` (signed and
+  notarized starting with `v2.12.0`, no `--no-quarantine` needed; submit to
+  `homebrew-cask` once popular enough).
 - [ ] Answer every issue and comment in the first weeks quickly.
 
 ## 6. Later
