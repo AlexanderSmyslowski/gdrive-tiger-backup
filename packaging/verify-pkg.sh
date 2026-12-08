@@ -4,14 +4,35 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 
 usage() {
-  printf 'Usage: %s [--expect-unsigned|--expect-signed] PACKAGE\n' "$0" >&2
+  printf 'Usage: %s [--expect-unsigned|--expect-signed] [--expect-notarized] PACKAGE\n' "$0" >&2
 }
 
 SIGNATURE_EXPECTATION="any"
-if [[ "${1:-}" == "--expect-unsigned" || "${1:-}" == "--expect-signed" ]]; then
-  SIGNATURE_EXPECTATION="${1#--expect-}"
-  shift
-fi
+EXPECT_NOTARIZED=0
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --expect-unsigned|--expect-signed)
+      SIGNATURE_EXPECTATION="${1#--expect-}"
+      shift
+      ;;
+    --expect-notarized)
+      SIGNATURE_EXPECTATION="signed"
+      EXPECT_NOTARIZED=1
+      shift
+      ;;
+    --)
+      shift
+      break
+      ;;
+    -*)
+      usage
+      exit 64
+      ;;
+    *)
+      break
+      ;;
+  esac
+done
 
 if [[ $# -ne 1 || ! -f "$1" ]]; then
   usage
@@ -185,6 +206,20 @@ if [[ "$SIGNATURE_EXPECTATION" == "signed" ]]; then
     printf '%s\n' 'Signed app does not enable hardened runtime.' >&2
     exit 1
   fi
+  for tool in rclone jq; do
+    /usr/bin/codesign --verify --strict "$BUNDLED_TOOLS/bin/$tool"
+    tool_signature="$(/usr/bin/codesign --display --verbose=4 "$BUNDLED_TOOLS/bin/$tool" 2>&1)"
+    if ! /usr/bin/grep -Fq 'Authority=Developer ID Application:' <<<"$tool_signature" ||
+       ! /usr/bin/grep -Eq 'flags=.*\(runtime\)' <<<"$tool_signature"; then
+      printf 'Bundled %s is not Developer ID signed with hardened runtime.\n' "$tool" >&2
+      exit 1
+    fi
+  done
+fi
+
+if [[ "$EXPECT_NOTARIZED" == "1" ]]; then
+  /usr/bin/xcrun stapler validate "$PKG_PATH"
+  /usr/sbin/spctl -a -vv -t install "$PKG_PATH"
 fi
 
 printf 'Package smoke verification passed: %s\n' "$PKG_PATH"
