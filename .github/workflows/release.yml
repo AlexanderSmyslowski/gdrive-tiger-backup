@@ -45,12 +45,81 @@ jobs:
             scripts/validate-release.sh \
             scripts/changelog-release-notes.sh
 
-      - name: Build and verify unsigned installer
-        id: package
+      - name: Configure Apple signing keychain (when configured)
+        id: signing
+        env:
+          APP_P12_B64: ${{ secrets.APPLE_DEVELOPER_ID_APPLICATION_P12 }}
+          INSTALLER_P12_B64: ${{ secrets.APPLE_DEVELOPER_ID_INSTALLER_P12 }}
+          P12_PASSWORD: ${{ secrets.APPLE_P12_PASSWORD }}
+          APP_SIGN_IDENTITY: ${{ secrets.APPLE_APP_SIGN_IDENTITY }}
+          INSTALLER_SIGN_IDENTITY: ${{ secrets.APPLE_INSTALLER_SIGN_IDENTITY }}
+          NOTARY_KEY_B64: ${{ secrets.APPLE_NOTARY_KEY_P8 }}
+          NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
         run: |
-          pkg_path="$(packaging/build-pkg.sh)"
-          packaging/verify-pkg.sh --expect-unsigned "$pkg_path"
+          set -euo pipefail
+          present=0
+          for val in "$APP_P12_B64" "$INSTALLER_P12_B64" "$P12_PASSWORD" \
+                     "$APP_SIGN_IDENTITY" "$INSTALLER_SIGN_IDENTITY" \
+                     "$NOTARY_KEY_B64" "$NOTARY_KEY_ID" "$NOTARY_ISSUER_ID"; do
+            [[ -n "$val" ]] && present=$((present + 1))
+          done
+          if (( present == 0 )); then
+            printf 'signed=false\n' >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if (( present != 8 )); then
+            printf 'Incomplete Apple signing/notarization secrets (%d/8 set).\n' "$present" >&2
+            exit 1
+          fi
+
+          keychain="$RUNNER_TEMP/apple-signing.keychain-db"
+          kc_pass="$(/usr/bin/uuidgen)"
+          app_p12="$RUNNER_TEMP/developer-id-app.p12"
+          inst_p12="$RUNNER_TEMP/developer-id-installer.p12"
+          notary_key="$RUNNER_TEMP/notary-api-key.p8"
+
+          (umask 077 && printf '%s' "$APP_P12_B64" | /usr/bin/base64 --decode >"$app_p12")
+          (umask 077 && printf '%s' "$INSTALLER_P12_B64" | /usr/bin/base64 --decode >"$inst_p12")
+          (umask 077 && printf '%s' "$NOTARY_KEY_B64" | /usr/bin/base64 --decode >"$notary_key")
+
+          /usr/bin/security create-keychain -p "$kc_pass" "$keychain"
+          /usr/bin/security set-keychain-settings -lut 21600 "$keychain"
+          /usr/bin/security unlock-keychain -p "$kc_pass" "$keychain"
+          /usr/bin/security import "$app_p12" -P "$P12_PASSWORD" -A -t cert -f pkcs12 -k "$keychain"
+          /usr/bin/security import "$inst_p12" -P "$P12_PASSWORD" -A -t cert -f pkcs12 -k "$keychain"
+          /usr/bin/security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$kc_pass" "$keychain" >/dev/null
+          /usr/bin/security list-keychains -d user -s "$keychain" login.keychain-db
+          /bin/rm -f "$app_p12" "$inst_p12"
+
+          printf 'signed=true\n' >>"$GITHUB_OUTPUT"
+          printf 'keychain=%s\n' "$keychain" >>"$GITHUB_OUTPUT"
+          printf 'notary_key=%s\n' "$notary_key" >>"$GITHUB_OUTPUT"
+
+      - name: Build and verify installer
+        id: package
+        env:
+          SIGNED: ${{ steps.signing.outputs.signed }}
+          APP_SIGN_IDENTITY: ${{ secrets.APPLE_APP_SIGN_IDENTITY }}
+          INSTALLER_SIGN_IDENTITY: ${{ secrets.APPLE_INSTALLER_SIGN_IDENTITY }}
+          NOTARY_API_KEY_PATH: ${{ steps.signing.outputs.notary_key }}
+          NOTARY_API_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          NOTARY_API_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
+        run: |
+          if [[ "$SIGNED" == "true" ]]; then
+            pkg_path="$(packaging/build-pkg.sh)"
+            packaging/verify-pkg.sh --expect-signed --expect-notarized "$pkg_path"
+          else
+            pkg_path="$(APP_SIGN_IDENTITY='' INSTALLER_SIGN_IDENTITY='' NOTARY_API_KEY_PATH='' NOTARY_API_KEY_ID='' NOTARY_API_ISSUER_ID='' packaging/build-pkg.sh)"
+            packaging/verify-pkg.sh --expect-unsigned "$pkg_path"
+          fi
           printf 'path=%s\n' "$pkg_path" >>"$GITHUB_OUTPUT"
+
+      - name: Clean up ephemeral Apple signing credentials
+        if: always() && steps.signing.outputs.signed == 'true'
+        run: |
+          /usr/bin/security delete-keychain "${{ steps.signing.outputs.keychain }}" >/dev/null 2>&1 || true
+          /bin/rm -f "${{ steps.signing.outputs.notary_key }}" "$RUNNER_TEMP/developer-id-app.p12" "$RUNNER_TEMP/developer-id-installer.p12"
 
       - name: Build Linux archive
         id: linux
@@ -84,11 +153,17 @@ jobs:
       - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
+          SIGNED: ${{ steps.signing.outputs.signed }}
         run: |
           notes_path="$RUNNER_TEMP/release-notes.md"
           scripts/changelog-release-notes.sh "$GITHUB_REF_NAME" >"$notes_path"
+          if [[ "$SIGNED" == "true" ]]; then
+            pkg_note='The macOS installer is signed with Apple Developer ID and notarized. Verify the attached SHA-256 file if desired.'
+          else
+            pkg_note='The installer is currently unsigned. Verify the attached SHA-256 file and follow the macOS Gatekeeper instructions in README.md.'
+          fi
           printf '\n%s\n' \
-            'The installer is currently unsigned. Verify the attached SHA-256 file and follow the macOS Gatekeeper instructions in README.md.' \
+            "$pkg_note" \
             'Linux: drive-backup-linux-*.tar.gz is Drive Backup, the Linux edition; see docs/linux.md for installing it.' \
             >>"$notes_path"
           pkg_path="${{ steps.package.outputs.path }}"

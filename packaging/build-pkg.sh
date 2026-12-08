@@ -8,6 +8,9 @@ PKG_NAME="GDrive-Backup-Tiger-${VERSION}.pkg"
 APP_SIGN_IDENTITY="${APP_SIGN_IDENTITY:-}"
 INSTALLER_SIGN_IDENTITY="${INSTALLER_SIGN_IDENTITY:-}"
 NOTARY_PROFILE="${NOTARY_PROFILE:-}"
+NOTARY_API_KEY_PATH="${NOTARY_API_KEY_PATH:-}"
+NOTARY_API_KEY_ID="${NOTARY_API_KEY_ID:-}"
+NOTARY_API_ISSUER_ID="${NOTARY_API_ISSUER_ID:-}"
 export COPYFILE_DISABLE=1
 
 if [[ ( -n "$APP_SIGN_IDENTITY" && -z "$INSTALLER_SIGN_IDENTITY" ) ||
@@ -17,9 +20,24 @@ if [[ ( -n "$APP_SIGN_IDENTITY" && -z "$INSTALLER_SIGN_IDENTITY" ) ||
   exit 64
 fi
 
-if [[ -n "$NOTARY_PROFILE" && ( -z "$APP_SIGN_IDENTITY" || -z "$INSTALLER_SIGN_IDENTITY" ) ]]; then
+has_notary_api=0
+if [[ -n "$NOTARY_API_KEY_PATH" || -n "$NOTARY_API_KEY_ID" || -n "$NOTARY_API_ISSUER_ID" ]]; then
+  if [[ -z "$NOTARY_API_KEY_PATH" || -z "$NOTARY_API_KEY_ID" || -z "$NOTARY_API_ISSUER_ID" ]]; then
+    printf '%s\n' \
+      'NOTARY_API_KEY_PATH, NOTARY_API_KEY_ID, and NOTARY_API_ISSUER_ID must be provided together.' >&2
+    exit 64
+  fi
+  if [[ ! -f "$NOTARY_API_KEY_PATH" ]]; then
+    printf 'NOTARY_API_KEY_PATH does not exist: %s\n' "$NOTARY_API_KEY_PATH" >&2
+    exit 64
+  fi
+  has_notary_api=1
+fi
+
+if [[ ( -n "$NOTARY_PROFILE" || "$has_notary_api" == "1" ) &&
+      ( -z "$APP_SIGN_IDENTITY" || -z "$INSTALLER_SIGN_IDENTITY" ) ]]; then
   printf '%s\n' \
-    'NOTARY_PROFILE requires both APP_SIGN_IDENTITY and INSTALLER_SIGN_IDENTITY.' >&2
+    'Notarization requires both APP_SIGN_IDENTITY and INSTALLER_SIGN_IDENTITY.' >&2
   exit 64
 fi
 
@@ -71,6 +89,18 @@ install -m 755 "$ROOT/bin/backup-google-drive.sh" "$PKG_ROOT/usr/local/bin/backu
 # copy exists, so existing Homebrew setups keep their own updates.
 "$ROOT/scripts/fetch-bundled-tools.sh" \
   "$PKG_ROOT/usr/local/libexec/gdrive-tiger-backup" >/dev/null
+if [[ -n "$APP_SIGN_IDENTITY" ]]; then
+  for bundled_tool in rclone jq; do
+    tool_path="$PKG_ROOT/usr/local/libexec/gdrive-tiger-backup/bin/$bundled_tool"
+    /usr/bin/codesign \
+      --force \
+      --options runtime \
+      --timestamp \
+      --sign "$APP_SIGN_IDENTITY" \
+      "$tool_path" >&2
+    /usr/bin/codesign --verify --strict "$tool_path"
+  done
+fi
 install -m 644 "$ROOT/launchd/com.commcats.gdrivebackup.plist" \
   "$PKG_ROOT/usr/local/share/gdrive-tiger-backup/launchd/com.commcats.gdrivebackup.plist"
 
@@ -85,7 +115,7 @@ pkgbuild_args=(
 )
 
 if [[ -n "$INSTALLER_SIGN_IDENTITY" ]]; then
-  pkgbuild_args+=(--sign "$INSTALLER_SIGN_IDENTITY")
+  pkgbuild_args+=(--sign "$INSTALLER_SIGN_IDENTITY" --timestamp)
 fi
 
 /usr/bin/pkgbuild "${pkgbuild_args[@]}" "$COMPONENT_PKG" >&2
@@ -95,7 +125,16 @@ if [[ -e "$FINAL_PKG" ]]; then
 fi
 /bin/cp "$COMPONENT_PKG" "$FINAL_PKG"
 
-if [[ -n "$NOTARY_PROFILE" ]]; then
+if [[ "$has_notary_api" == "1" ]]; then
+  /usr/bin/xcrun notarytool submit \
+    "$FINAL_PKG" \
+    --key "$NOTARY_API_KEY_PATH" \
+    --key-id "$NOTARY_API_KEY_ID" \
+    --issuer "$NOTARY_API_ISSUER_ID" \
+    --wait >&2
+  /usr/bin/xcrun stapler staple "$FINAL_PKG" >&2
+  /usr/bin/xcrun stapler validate "$FINAL_PKG" >&2
+elif [[ -n "$NOTARY_PROFILE" ]]; then
   /usr/bin/xcrun notarytool submit \
     "$FINAL_PKG" \
     --keychain-profile "$NOTARY_PROFILE" \
