@@ -48,9 +48,13 @@ cleanup() {
 }
 trap cleanup EXIT
 
-archive_listing="$(/usr/bin/xar -tf "$PKG_PATH")"
+pkg_sig_status=0
+pkg_sig_output="$(/usr/sbin/pkgutil --check-signature "$PKG_PATH" 2>&1)" || pkg_sig_status=$?
 pkg_has_signature=0
-if /usr/bin/grep -qx 'Signature' <<<"$archive_listing"; then
+if [[ $pkg_sig_status -eq 0 ]] && /usr/bin/grep -Fq 'Status: signed by' <<<"$pkg_sig_output"; then
+  pkg_has_signature=1
+elif [[ $pkg_sig_status -ne 0 ]] && ! /usr/bin/grep -Fq 'Status: no signature' <<<"$pkg_sig_output"; then
+  # Any non-zero exit other than "Status: no signature" means a signature exists (e.g. broken or untrusted).
   pkg_has_signature=1
 fi
 
@@ -58,12 +62,16 @@ if [[ "$SIGNATURE_EXPECTATION" == "unsigned" && $pkg_has_signature -ne 0 ]]; the
   printf 'Expected an unsigned package, but a signature is present: %s\n' "$PKG_PATH" >&2
   exit 1
 fi
-if [[ "$SIGNATURE_EXPECTATION" == "signed" && $pkg_has_signature -eq 0 ]]; then
-  printf 'Expected a signed package, but no signature is present: %s\n' "$PKG_PATH" >&2
-  exit 1
-fi
 if [[ "$SIGNATURE_EXPECTATION" == "signed" ]]; then
-  /usr/sbin/pkgutil --check-signature "$PKG_PATH"
+  if [[ $pkg_has_signature -eq 0 ]]; then
+    printf 'Expected a signed package, but no signature is present: %s\n' "$PKG_PATH" >&2
+    exit 1
+  fi
+  if [[ $pkg_sig_status -ne 0 ]]; then
+    printf '%s\n' "$pkg_sig_output" >&2
+    exit 1
+  fi
+  printf '%s\n' "$pkg_sig_output"
 fi
 
 /usr/sbin/pkgutil --expand-full "$PKG_PATH" "$EXPANDED_PKG"
