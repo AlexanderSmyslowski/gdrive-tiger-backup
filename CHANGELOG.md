@@ -1,5 +1,12 @@
 # Changelog
 
+## v2.12.1 - 2026-12-09
+
+Native macOS `Installer.app` update handoff (eliminating the unsigned-script prompt) and selectable Linux backup schedules.
+
+- UX & Security (Mac updater): after verifying `SHA256SUMS.txt`, payload integrity, and the Apple Developer ID Installer signature (`KV679G5RVM`), the updater now opens the notarized `.pkg` directly in native macOS `Installer.app` via `NSWorkspace` instead of spawning `/bin/sh` + `osascript` — eliminating the scary "script started by bash / Apple could not verify free of malware" warning and enabling native Touch ID / Apple Watch approval.
+- Feature (Linux CLI & Omarchy): added `drive-backup schedule manual|hourly|daily` with atomic lock-coordinated timer updates and rollback, and reported the live systemd timer state (`schedule` and `schedule_can_change`) in status JSON so the Omarchy panel reflects the actual active schedule.
+
 ## v2.12.0 - 2026-12-08
 
 Apple Developer ID signing, notarization, and updater signature pinning for macOS releases.

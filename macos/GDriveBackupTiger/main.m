@@ -5,6 +5,7 @@
 #include <fcntl.h>
 #include <signal.h>
 #include <sys/file.h>
+#include <sys/stat.h>
 #include <spawn.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -1838,7 +1839,7 @@ static const CGFloat GDTHistoryRunHeight = 17.0;
 @property(nonatomic, strong) NSTimer *updateResultTimer;
 @property(nonatomic, strong) GDTUpdateDownloader *updateDownloader;
 @property(nonatomic, copy) NSString *updateInstallState;
-@property(nonatomic) pid_t updateInstallPID;
+@property(nonatomic, copy) NSString *pendingUpdateVersion;
 @property(nonatomic, strong) NSTimer *overviewRefreshTimer;
 @property(nonatomic, copy) NSDictionary<NSString *, NSString *> *lastOverviewSnapshot;
 @property(nonatomic) NSTimeInterval overviewRefreshInterval;

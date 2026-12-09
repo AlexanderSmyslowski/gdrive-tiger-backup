@@ -46,28 +46,34 @@ check "automatic checks can be switched off" \
   '[[ "$flow_contents" == *"automaticUpdateChecksEnabled"* && "$flow_contents" == *"toggleAutomaticUpdateChecks:"* ]]'
 check "an update is never installed while a backup runs" \
   '[[ "$install_method" == *"backupIsRunningForUpdate"* ]]'
-check "the installer runs only through the macOS administrator prompt" \
-  '[[ "$flow_contents" == *"with administrator privileges"* && "$flow_contents" == *"/usr/sbin/installer -pkg"* &&
-     "$flow_contents" != *"sudo "* && "$main_contents" != *"/usr/sbin/installer"* ]]'
-check "the package path reaches the shell only as an argument" \
-  '[[ "$flow_contents" == *"quoted form of (item 1 of argv)"* ]]'
+check "the installer opens directly in native macOS Installer.app without osascript or shell wrappers" \
+  '[[ "$flow_contents" == *"/System/Library/CoreServices/Installer.app"* &&
+     "$flow_contents" == *"openURLs:"* &&
+     "$flow_contents" != *"osascript"* &&
+     "$flow_contents" != *"with administrator privileges"* &&
+     "$flow_contents" != *"/bin/sh"* &&
+     "$flow_contents" != *"sudo "* &&
+     "$main_contents" != *"/usr/sbin/installer"* ]]'
+check "the package is re-checked as a regular file with its release checksum before handoff" \
+  '[[ "$flow_contents" == *"lstat("* && "$flow_contents" == *"S_ISREG"* &&
+     "$flow_contents" == *"GDTSHA256OfFile(packagePath) isEqualToString:expectedSHA256"* ]]'
 check "the package must contain this app and pass the signature policy" \
   '[[ "$problem_method" == *"--payload-files"* && "$problem_method" == *"GDTUpdateSignatureProblem"* ]]'
 check "the package is verified against the release checksum before it is returned" \
   '[[ "$download_method" == *"GDTExpectedSHA256"* && "$download_method" == *"GDTSHA256OfFile"* &&
      "$download_method" == *"checksum_mismatch"* && "$download_method" == *"completion(packagePath, expected, nil)"* ]]'
-check "the privileged installer receives the release-verified checksum rather than recomputing from cache" \
+check "the native installer handoff receives the release-verified checksum rather than recomputing from cache" \
   '[[ "$install_method" == *"NSString *expectedSHA256, NSString *failureReason"* &&
      "$install_method" != *"expectedSHA256 = GDTSHA256OfFile"* &&
-     "$install_method" == *"launchPrivilegedInstallOfPackage:packagePath version:version expectedSHA256:expectedSHA256"* ]]'
+     "$install_method" == *"openVerifiedUpdatePackage:packagePath version:version expectedSHA256:expectedSHA256"* ]]'
 check "downloads use only the official repository and GitHub asset hosts" \
   '[[ "$support_contents" == *"/AlexanderSmyslowski/gdrive-tiger-backup/releases/download/"* &&
      "$support_contents" == *"willPerformHTTPRedirection"* &&
      "$support_contents" == *"https://api.github.com/repos/AlexanderSmyslowski/gdrive-tiger-backup/releases/latest"* ]]'
 
 report_method="$(method_body "$FLOW" '- (void)reportInstalledUpdateAttempt:')"
-check "the restarted app waits for the installer result instead of missing it" \
-  '[[ "$report_method" == *"dispatch_after"* && "$report_method" == *"attempt < 60"* &&
+check "the restarted app confirms the installed version and removes cached downloads" \
+  '[[ "$report_method" == *"readPendingUpdateVersion"* && "$report_method" == *"dispatch_after"* &&
      "$report_method" == *"removeItemAtPath"* ]]'
 
 if (( failures > 0 )); then

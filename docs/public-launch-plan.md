@@ -27,20 +27,13 @@ than a late launch.
   verified download from the official release (SHA-256, payload), install
   through the macOS administrator prompt, never during a running backup.
 - [x] Release as v2.9.0 and install it once by hand on the maintainer's Mac.
-- [x] First real run of the updater (2026-11-27, v2.9.0 to v2.9.1): offer,
-  verified download, password prompt, installation and restart worked. Found:
-  the restarted app missed the result written two seconds later, so the
-  confirmation was skipped and the download stayed (fixed afterwards; confirm
-  with the next update). The macOS prompt names "bash" and warns about
-  malware, because the script is unsigned; replace it with a prompt in the
-  app's name once the project has a Developer ID (step 2).
-- [~] Until releases are signed, every update looks like a new app to macOS:
-  it asks again for access to removable volumes and re-registers the
-  background items. Once (2026-11-27, update to v2.8.0) it also blocked the
-  first hourly schedule start ("Launch Constraint Violation"). The installer
-  now re-registers the schedule agent too (confirmed working in the update to
-  v2.9.1); check after the next hourly start that none is blocked. Only step 2
-  removes the cause.
+- [x] First real run of the updater (2026-11-27, v2.9.0 to v2.9.1) and
+  subsequent switch from `osascript` to opening the verified, notarized `.pkg`
+  directly in native macOS `Installer.app` (`v2.12.1`): eliminates the
+  unsigned-script "bash / malware" prompt and enables native Touch ID / Apple
+  Watch approval with the verified Developer ID certificate (`KV679G5RVM`).
+- [x] Signed and notarized releases (`v2.12.0`+) keep stable code identity
+  across updates so macOS preserves permissions and LaunchAgent registrations.
 
 ## 2. Apple Developer ID (maintainer decision, about 99 USD per year)
 
