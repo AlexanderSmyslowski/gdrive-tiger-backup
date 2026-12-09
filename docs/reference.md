@@ -487,15 +487,16 @@ offered automatically only once.
 2. downloads exactly `GDrive-Backup-Tiger-<version>.pkg` and `SHA256SUMS.txt`
    from this repository's release of that version over HTTPS (redirects only to
    GitHub's release asset hosts) into a private cache folder;
-3. installs only if the package matches the SHA-256 in `SHA256SUMS.txt`,
-   contains this app and the backup engine, and, once the project signs its
-   releases, carries the project's Developer ID signature;
-4. runs macOS Installer through the standard macOS administrator prompt; the
-   app never sees or stores the password.
+3. proceeds only if the package matches the SHA-256 in `SHA256SUMS.txt`,
+   contains this app and the backup engine, and carries the project's Apple
+   Developer ID Installer signature (`KV679G5RVM`);
+4. opens the verified, Apple-notarized package directly in macOS
+   `Installer.app` (without `osascript` or shell wrappers), so macOS displays
+   the verified Developer ID certificate and supports Touch ID / Apple Watch;
+   the app never sees or stores the password.
 
-The installer restarts the app; the new version confirms the update once.
-Until releases are signed, the checksum ties the package to the GitHub
-release, so the trust anchor is the security of this GitHub repository.
+The installer restarts the app; the new version confirms the update once and
+removes the cached package.
 
 ## Encryption
 

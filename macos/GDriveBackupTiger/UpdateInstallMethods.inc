@@ -1,5 +1,5 @@
-// Automatic updates: daily check, offer, verified download, installation with
-// the macOS administrator prompt, and a report after the restart.
+// Automatic updates: daily check, offer, verified download, handoff to the
+// native macOS Installer.app, and a confirmation after restart.
 // Included inside @implementation AppDelegate.
 
 static NSString * const GDTUpdateAutomaticChecksKey = @"GDTAutomaticUpdateChecks";
@@ -29,8 +29,8 @@ static NSTimeInterval const GDTUpdateCheckInterval = 24.0 * 60.0 * 60.0;
     return [caches stringByAppendingPathComponent:@"com.commcats.gdrivebackup.tiger/Updates"];
 }
 
-- (NSString *)updateResultPath {
-    return [[self updateWorkDirectory] stringByAppendingPathComponent:@"install-result"];
+- (NSString *)updatePendingVersionPath {
+    return [[self updateWorkDirectory] stringByAppendingPathComponent:@"pending-version"];
 }
 
 // Only the menu bar agent checks on its own, so one Mac asks GitHub at most
@@ -149,13 +149,13 @@ static NSTimeInterval const GDTUpdateCheckInterval = 24.0 * 60.0 * 60.0;
                 [strongSelf presentUpdateFailure:problem];
                 return;
             }
-            [strongSelf launchPrivilegedInstallOfPackage:packagePath version:version expectedSHA256:expectedSHA256];
+            [strongSelf openVerifiedUpdatePackage:packagePath version:version expectedSHA256:expectedSHA256];
         });
     }];
 }
 
-// Runs off the main thread: the package must contain this app and, once the
-// project signs releases, carry the project's Developer ID signature.
+// Runs off the main thread: the package must contain this app and carry the
+// project's Apple Developer ID Installer signature.
 - (NSString *)updatePackageProblemAtPath:(NSString *)packagePath {
     int status = 0;
     NSString *payload = RunCommand(@"/usr/sbin/pkgutil", @[@"--payload-files", packagePath], nil, &status);
@@ -168,175 +168,164 @@ static NSTimeInterval const GDTUpdateCheckInterval = 24.0 * 60.0 * 60.0;
     return GDTUpdateSignatureProblem(status, signature ?: @"", GDTUpdateTrustedTeamID);
 }
 
-// The package's postinstall restarts the app's launch agent, which ends this
-// process. The installer therefore runs in its own session so it survives
-// that restart, and reports its exit status in a file the next launch reads.
-// The privileged shell copies the package into a root-owned 0700 staging
-// directory and re-verifies its SHA-256 (and Developer ID signature when
-// configured) before invoking installer(8) to prevent TOCTOU tampering.
-- (void)launchPrivilegedInstallOfPackage:(NSString *)packagePath
-                                 version:(NSString *)version
-                          expectedSHA256:(NSString *)expectedSHA256 {
+// Opens the verified, Apple-notarized package directly in macOS Installer.app
+// (no AppleScript or shell wrapper), so macOS displays the native Developer ID
+// certificate and supports Touch ID / Apple Watch without an unsigned-script
+// malware warning.
+- (void)openVerifiedUpdatePackage:(NSString *)packagePath
+                          version:(NSString *)version
+                   expectedSHA256:(NSString *)expectedSHA256 {
     NSCharacterSet *hex = [NSCharacterSet characterSetWithCharactersInString:@"0123456789abcdef"];
-    if (expectedSHA256.length != 64 ||
-        [expectedSHA256 rangeOfCharacterFromSet:hex.invertedSet].location != NSNotFound) {
+    struct stat st;
+    BOOL validRegularFile = (lstat(packagePath.fileSystemRepresentation, &st) == 0 && S_ISREG(st.st_mode));
+    if (!validRegularFile ||
+        expectedSHA256.length != 64 ||
+        [expectedSHA256 rangeOfCharacterFromSet:hex.invertedSet].location != NSNotFound ||
+        ![GDTSHA256OfFile(packagePath) isEqualToString:expectedSHA256]) {
         self.updateInstallState = nil;
         [NSFileManager.defaultManager removeItemAtPath:[self updateWorkDirectory] error:nil];
         [self presentUpdateFailure:@"checksum_mismatch"];
         return;
     }
-    self.updateInstallState = @"installing";
-    NSString *resultPath = [self updateResultPath];
-    [NSFileManager.defaultManager removeItemAtPath:resultPath error:nil];
-    NSString *trustedTeamID = GDTUpdateTrustedTeamID ?: @"";
-    NSString *script =
-        @"/usr/bin/osascript"
-        @" -e 'on run argv'"
-        @" -e 'do shell script \"set -eu; pkg=\" & quoted form of (item 1 of argv)"
-        @" & \"; expected=\" & quoted form of (item 2 of argv)"
-        @" & \"; team=\" & quoted form of (item 3 of argv)"
-        @" & \"; stage=$(/usr/bin/mktemp -d /private/tmp/gdrive-update-stage.XXXXXX);"
-        @" cleanup() { /bin/rm -rf \\\"$stage\\\"; }; trap cleanup EXIT;"
-        @" /bin/chmod 700 \\\"$stage\\\";"
-        @" if [ -L \\\"$pkg\\\" ] || [ ! -f \\\"$pkg\\\" ]; then exit 1; fi;"
-        @" /bin/cp -p \\\"$pkg\\\" \\\"$stage/update.pkg\\\";"
-        @" actual=$(/usr/bin/shasum -a 256 -- \\\"$stage/update.pkg\\\"); actual=${actual%% *};"
-        @" [ \\\"$actual\\\" = \\\"$expected\\\" ];"
-        @" if [ -n \\\"$team\\\" ]; then"
-        @" sig=$(/usr/sbin/pkgutil --check-signature \\\"$stage/update.pkg\\\");"
-        @" case \\\"$sig\\\" in *\\\"Status: signed by a developer certificate issued by Apple\\\"*\\\"Developer ID Installer:\\\"*\\\"($team)\\\"*) ;; *) exit 1 ;; esac;"
-        @" fi;"
-        @" /usr/sbin/installer -pkg \\\"$stage/update.pkg\\\" -target /\" with administrator privileges'"
-        @" -e 'end run' \"$1\" \"$4\" \"$5\" >/dev/null 2>\"$3.err\";"
-        @" status=$?; cancelled=0;"
-        @" /usr/bin/grep -q -- '(-128)' \"$3.err\" && cancelled=1;"
-        @" /bin/rm -f \"$3.err\";"
-        @" printf 'version=%s\\nstatus=%s\\ncancelled=%s\\n' \"$2\" \"$status\" \"$cancelled\" >\"$3.tmp\""
-        @" && /bin/mv -f \"$3.tmp\" \"$3\"";
-    const char *argv[] = {
-        "/bin/sh", "-c", script.fileSystemRepresentation, "gdt-update",
-        packagePath.fileSystemRepresentation, version.UTF8String, resultPath.fileSystemRepresentation,
-        expectedSHA256.UTF8String, trustedTeamID.UTF8String, NULL
-    };
-    posix_spawnattr_t attributes;
-    posix_spawnattr_init(&attributes);
-    posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETSID);
-    pid_t pid = 0;
-    int spawned = posix_spawn(&pid, "/bin/sh", NULL, &attributes, (char * const *)argv, environ);
-    posix_spawnattr_destroy(&attributes);
-    if (spawned != 0) {
+
+    NSString *installerAppPath = @"/System/Library/CoreServices/Installer.app";
+    BOOL installerIsDir = NO;
+    if (![NSFileManager.defaultManager fileExistsAtPath:installerAppPath isDirectory:&installerIsDir] || !installerIsDir) {
         self.updateInstallState = nil;
+        [NSFileManager.defaultManager removeItemAtPath:[self updateWorkDirectory] error:nil];
         [self presentUpdateFailure:@"installer"];
         return;
     }
-    self.updateInstallPID = pid;
-    self.updateResultTimer = [NSTimer scheduledTimerWithTimeInterval:1.0 target:self
-                                                            selector:@selector(pollUpdateInstallResult)
-                                                            userInfo:nil repeats:YES];
+
+    self.updateInstallState = @"installing";
+    self.pendingUpdateVersion = version;
+    NSString *pendingPath = [self updatePendingVersionPath];
+    [[version stringByAppendingString:@"\n"] writeToFile:pendingPath atomically:YES encoding:NSUTF8StringEncoding error:nil];
+    chmod(pendingPath.fileSystemRepresentation, 0600);
+
+    NSURL *packageURL = [NSURL fileURLWithPath:packagePath];
+    NSURL *installerURL = [NSURL fileURLWithPath:installerAppPath isDirectory:YES];
+    NSWorkspaceOpenConfiguration *configuration = [NSWorkspaceOpenConfiguration configuration];
+    configuration.activates = YES;
+    configuration.promptsUserIfNeeded = NO;
+
+    __weak typeof(self) weakSelf = self;
+    [NSWorkspace.sharedWorkspace openURLs:@[packageURL]
+                     withApplicationAtURL:installerURL
+                            configuration:configuration
+                        completionHandler:^(NSRunningApplication *app, NSError *error) {
+        (void)app;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            typeof(self) strongSelf = weakSelf;
+            if (!strongSelf) return;
+            if (error) {
+                strongSelf.updateInstallState = nil;
+                strongSelf.pendingUpdateVersion = nil;
+                [NSFileManager.defaultManager removeItemAtPath:[strongSelf updateWorkDirectory] error:nil];
+                [strongSelf presentUpdateFailure:@"installer"];
+                return;
+            }
+            [strongSelf.updateResultTimer invalidate];
+            strongSelf.updateResultTimer = [NSTimer scheduledTimerWithTimeInterval:2.0
+                                                                            target:strongSelf
+                                                                          selector:@selector(pollPendingUpdateInstall)
+                                                                          userInfo:nil
+                                                                           repeats:YES];
+        });
+    }];
 }
 
-- (NSDictionary<NSString *, NSString *> *)readUpdateResult {
-    NSString *content = [NSString stringWithContentsOfFile:[self updateResultPath]
+- (NSString *)readPendingUpdateVersion {
+    NSString *content = [NSString stringWithContentsOfFile:[self updatePendingVersionPath]
                                                   encoding:NSUTF8StringEncoding error:nil];
-    if (!content.length || content.length > 256) return nil;
-    NSMutableDictionary *values = [NSMutableDictionary dictionary];
-    for (NSString *line in [content componentsSeparatedByString:@"\n"]) {
-        NSRange equals = [line rangeOfString:@"="];
-        if (equals.location != NSNotFound) {
-            values[[line substringToIndex:equals.location]] = [line substringFromIndex:NSMaxRange(equals)];
-        }
-    }
-    return values;
+    if (!content.length || content.length > 64) return nil;
+    NSString *trimmed = [content stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    return trimmed.length ? trimmed : nil;
 }
 
-- (void)pollUpdateInstallResult {
-    BOOL exited = NO;
-    if (self.updateInstallPID > 0) {
-        int status = 0;
-        pid_t reaped = waitpid(self.updateInstallPID, &status, WNOHANG);
-        if (reaped == self.updateInstallPID || (reaped < 0 && errno == ECHILD)) {
-            self.updateInstallPID = 0;
-            exited = YES;
-        }
-    } else {
-        exited = YES;
-    }
-    NSDictionary *result = [self readUpdateResult];
-    if (!result) {
-        if (exited) {
-            [self.updateResultTimer invalidate];
-            self.updateResultTimer = nil;
-            self.updateInstallState = nil;
-            [NSFileManager.defaultManager removeItemAtPath:[self updateWorkDirectory] error:nil];
-            [self presentUpdateFailure:@"installer"];
-        }
+- (void)pollPendingUpdateInstall {
+    NSString *expectedVersion = self.pendingUpdateVersion;
+    if (!expectedVersion.length) {
+        [self.updateResultTimer invalidate];
+        self.updateResultTimer = nil;
+        self.updateInstallState = nil;
         return;
     }
-    [self.updateResultTimer invalidate];
-    self.updateResultTimer = nil;
-    self.updateInstallState = nil;
-    if ([result[@"status"] isEqualToString:@"0"]) {
-        // Normally the restarted agent has already replaced this process. A
-        // window opened by the user is left running on the old code, so it
-        // reopens itself from the new app.
+    NSDictionary *installedInfo = [NSDictionary dictionaryWithContentsOfFile:
+        @"/Applications/GDrive Backup Tiger.app/Contents/Info.plist"];
+    NSString *installedVersion = [installedInfo[@"CFBundleShortVersionString"] isKindOfClass:NSString.class]
+        ? installedInfo[@"CFBundleShortVersionString"] : @"";
+    if ([installedVersion isEqualToString:expectedVersion]) {
+        [self.updateResultTimer invalidate];
+        self.updateResultTimer = nil;
+        self.updateInstallState = nil;
+        self.pendingUpdateVersion = nil;
+        // Normally postinstall already restarted the menu bar agent. A window
+        // opened by the user still runs on the old binary, so reopen it from
+        // the newly installed app.
         [self finishInstalledUpdateRelaunching:YES];
         return;
     }
-    [NSFileManager.defaultManager removeItemAtPath:[self updateWorkDirectory] error:nil];
-    // A dismissed password prompt is the user's choice, not a failure.
-    if (![result[@"cancelled"] isEqualToString:@"1"]) [self presentUpdateFailure:@"installer"];
+    if ([NSRunningApplication runningApplicationsWithBundleIdentifier:@"com.apple.installer"].count == 0) {
+        [self.updateResultTimer invalidate];
+        self.updateResultTimer = nil;
+        self.updateInstallState = nil;
+        self.pendingUpdateVersion = nil;
+        [NSFileManager.defaultManager removeItemAtPath:[self updateWorkDirectory] error:nil];
+    }
 }
 
 - (void)finishInstalledUpdateRelaunching:(BOOL)relaunch {
     if (!relaunch || self.menubarOnlyMode) return;
-    NSString *appPath = @"/Applications/GDrive Backup Tiger.app";
-    const char *argv[] = { "/bin/sh", "-c", "/bin/sleep 1; /usr/bin/open -n \"$1\"", "gdt-relaunch",
-                           appPath.fileSystemRepresentation, NULL };
-    posix_spawnattr_t attributes;
-    posix_spawnattr_init(&attributes);
-    posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETSID);
-    pid_t pid = 0;
-    posix_spawn(&pid, "/bin/sh", NULL, &attributes, (char * const *)argv, environ);
-    posix_spawnattr_destroy(&attributes);
-    [NSApp terminate:nil];
+    NSURL *appURL = [NSURL fileURLWithPath:@"/Applications/GDrive Backup Tiger.app" isDirectory:YES];
+    NSWorkspaceOpenConfiguration *configuration = [NSWorkspaceOpenConfiguration configuration];
+    configuration.createsNewApplicationInstance = YES;
+    configuration.activates = YES;
+    [NSWorkspace.sharedWorkspace openApplicationAtURL:appURL
+                                        configuration:configuration
+                                    completionHandler:^(NSRunningApplication *app, NSError *error) {
+        (void)app;
+        (void)error;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [NSApp terminate:nil];
+        });
+    }];
 }
 
-// After the restart: confirm a successful update once and clean up. The
-// package's postinstall starts this new process a moment before the old
-// installer process writes its result, so wait for it while the download of
-// this version is still present (at most two minutes).
+// After the restart: confirm a successful update once and clean up the cached
+// download. Wait briefly on attempt 0 so macOS Installer.app has finished
+// closing its file handle on the package.
 - (void)reportInstalledUpdateIfNeeded {
     [self reportInstalledUpdateAttempt:0];
 }
 
 - (void)reportInstalledUpdateAttempt:(NSUInteger)attempt {
-    NSDictionary *result = [self readUpdateResult];
-    if (!result) {
-        NSString *current = [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"";
-        BOOL justInstalled = current.length && [NSFileManager.defaultManager fileExistsAtPath:
-            [[self updateWorkDirectory] stringByAppendingPathComponent:current]];
-        if (justInstalled && attempt < 60) {
+    NSString *pendingVersion = [self readPendingUpdateVersion];
+    if (!pendingVersion.length) return;
+    NSString *current = [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"";
+    if ([pendingVersion isEqualToString:current]) {
+        if (attempt == 0) {
             __weak typeof(self) weakSelf = self;
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-                [weakSelf reportInstalledUpdateAttempt:attempt + 1];
+                [weakSelf reportInstalledUpdateAttempt:1];
             });
-        } else if (justInstalled) {
-            [NSFileManager.defaultManager removeItemAtPath:[self updateWorkDirectory] error:nil];
+            return;
         }
+        [NSFileManager.defaultManager removeItemAtPath:[self updateWorkDirectory] error:nil];
+        if (!self.menubarOnlyMode) return;
+        NSString *language = self.language ?: @"en";
+        NSAlert *alert = [[NSAlert alloc] init];
+        alert.messageText = T(language, @"updateInstalledTitle");
+        alert.informativeText = [NSString stringWithFormat:T(language, @"updateInstalledMessage"), current];
+        [alert addButtonWithTitle:T(language, @"done")];
+        [alert addButtonWithTitle:T(language, @"updateWhatsNew")];
+        [NSApp activateIgnoringOtherApps:YES];
+        if ([alert runModal] == NSAlertSecondButtonReturn) [self openOfficialReleasePage:nil];
         return;
     }
-    NSString *current = [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"";
-    BOOL installed = [result[@"status"] isEqualToString:@"0"] && [result[@"version"] isEqualToString:current];
-    [NSFileManager.defaultManager removeItemAtPath:[self updateWorkDirectory] error:nil];
-    if (!installed || !self.menubarOnlyMode) return;
-    NSString *language = self.language ?: @"en";
-    NSAlert *alert = [[NSAlert alloc] init];
-    alert.messageText = T(language, @"updateInstalledTitle");
-    alert.informativeText = [NSString stringWithFormat:T(language, @"updateInstalledMessage"), current];
-    [alert addButtonWithTitle:T(language, @"done")];
-    [alert addButtonWithTitle:T(language, @"updateWhatsNew")];
-    [NSApp activateIgnoringOtherApps:YES];
-    if ([alert runModal] == NSAlertSecondButtonReturn) [self openOfficialReleasePage:nil];
+    if ([NSRunningApplication runningApplicationsWithBundleIdentifier:@"com.apple.installer"].count == 0) {
+        [NSFileManager.defaultManager removeItemAtPath:[self updateWorkDirectory] error:nil];
+    }
 }
 
 - (NSString *)updateMenuTitleKey {
