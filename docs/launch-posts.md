@@ -9,7 +9,8 @@ Tone rule across every channel: **honest, concrete, zero marketing fluff.** Stat
 ## Pre-flight Checklist (5 minutes before posting)
 
 - [ ] Upload `social-preview.png` in `omarchy-drive-backup` → **Settings › General › Social preview** (`gdrive-tiger-backup` already has `docs/images/social-preview.png`).
-- [x] Apple Developer ID signing and notarization are live (`v2.12.0`, Team ID `KV679G5RVM`), so Wave 2 (`r/macapps` and **Show HN**) is unblocked.
+- [x] Apple Developer ID signing and notarization are live (`v2.12.1`, Team ID `KV679G5RVM`, native Touch ID `Installer.app` updater), so Wave 2 (`r/macapps` and **Show HN**) is unblocked.
+- [x] Bilingual (EN/DE) GitHub Pages landing page live at `https://alexandersmyslowski.github.io/gdrive-tiger-backup/`.
 - [ ] Record a 15–20 second screen clip (optional, high leverage for `r/macapps` and X): switch Modern ↔ Tiger 10.4 look, expand a destination history, click *Start backup*.
 - [ ] Plan 2–3 hours after posting Wave 2 to answer every comment promptly and candidly.
 
@@ -119,6 +120,7 @@ Hey r/macapps!
 
 I built **GDrive Backup Tiger** because Google Drive for desktop is sync, not backup — delete a folder by mistake (or get hit by ransomware) and the change syncs straight to the cloud.
 
+Homepage (screenshots + Modern/Tiger toggle): https://alexandersmyslowski.github.io/gdrive-tiger-backup/
 GitHub (MIT, free): https://github.com/AlexanderSmyslowski/gdrive-tiger-backup
 Homebrew: `brew install --cask alexandersmyslowski/tap/gdrive-backup-tiger`
 
@@ -164,7 +166,7 @@ A few design choices I'd love feedback on:
 
 4. Native AppKit + optional Mac OS X 10.4 Tiger mode: It's a lightweight native macOS app (no Electron), plus a Linux CLI/systemd edition with an Omarchy 4 bar widget (https://github.com/AlexanderSmyslowski/omarchy-drive-backup). And because life is short, there's a toggle in the View menu to switch the UI to classic 2005 Tiger Aqua.
 
-The macOS `.pkg` installer (`v2.12.0`) is signed with Apple Developer ID and notarized, with SHA-256 checksums and a Homebrew tap in the README.
+The macOS `.pkg` installer (`v2.12.1`) is signed with Apple Developer ID and notarized, with SHA-256 checksums, a Homebrew tap, and a short overview page at https://alexandersmyslowski.github.io/gdrive-tiger-backup/.
 
 Repo: https://github.com/AlexanderSmyslowski/gdrive-tiger-backup
 Happy to answer questions about the rclone/SMB/OAuth/AppKit details!
@@ -190,6 +192,7 @@ I built GDrive Backup Tiger — a free, open-source app (MIT) for versioned, rea
 - Linux CLI + Omarchy 4 bar widget
 - Guided Google OAuth setup, optional rclone crypt, no Terminal needed
 
+https://alexandersmyslowski.github.io/gdrive-tiger-backup/
 https://github.com/AlexanderSmyslowski/gdrive-tiger-backup
 ```
 
@@ -216,7 +219,8 @@ Zwei Besonderheiten, die für eure Leser interessant sein könnten:
 1. Weil Google die geteilte OAuth-Kennung von rclone abschaltet, führt die App Schritt für Schritt ohne Terminal durch das Anlegen einer eigenen kostenlosen Google-Zugangskennung.
 2. Die native AppKit-App nutzt standardmäßig das aktuelle macOS-Design — lässt sich im Menü aber per Klick in den klassischen **Mac-OS-X-10.4-Tiger-Look** (Nadelstreifen, Aqua-Buttons) umschalten.
 
-GitHub & Screenshots: https://github.com/AlexanderSmyslowski/gdrive-tiger-backup
+Projektseite & Screenshots: https://alexandersmyslowski.github.io/gdrive-tiger-backup/
+GitHub (MIT, von Apple notarisiert): https://github.com/AlexanderSmyslowski/gdrive-tiger-backup
 
 Viele Grüße
 Alexander Smyslowski

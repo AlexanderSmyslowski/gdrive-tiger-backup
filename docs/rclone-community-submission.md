@@ -10,9 +10,9 @@ This project can be submitted to the rclone ecosystem in two friendly places:
 Suggested location: after `rclone_jobber` on the third-party integrations page.
 
 ```markdown
-## GDrive Tiger Backup
+## GDrive Backup Tiger
 
-[GDrive Tiger Backup](https://github.com/AlexanderSmyslowski/gdrive-tiger-backup) is an open-source macOS helper for creating local Google Drive backups with rclone. It supports exact-volume-aware external disk events, NAS/network destinations, scheduled backups, Google Docs/Sheets/Slides export, and a small multilingual Mac OS X Tiger-style overview/setup UI. It uses `rclone copy`, so it does not delete or modify files in Google Drive.
+[GDrive Backup Tiger](https://github.com/AlexanderSmyslowski/gdrive-tiger-backup) ([homepage](https://alexandersmyslowski.github.io/gdrive-tiger-backup/)) is a free, MIT-licensed macOS app and Linux CLI (`drive-backup`) for creating local, versioned, read-only Google Drive backups with `rclone`. It uses `drive.readonly` and `rclone copy` with `--backup-dir` retention, supports exact APFS volume UUID / SMB NAS share verification, stall watchdogs, verified restores, optional `rclone crypt`, a guided assistant for creating your own Google Cloud OAuth client, and an Omarchy 4 bar plugin on Linux. The macOS `.pkg` installer is signed with Apple Developer ID and notarized.
 ```
 
 ## Forum post
@@ -22,7 +22,7 @@ Suggested category: `Community` or `Off-topic`, depending on the current rclone 
 Suggested title:
 
 ```text
-GDrive Tiger Backup: macOS launchd + NAS/external disk Google Drive backup helper
+GDrive Backup Tiger: open-source macOS + Linux read-only Google Drive backup wrapper around rclone
 ```
 
 Suggested body:
@@ -30,19 +30,18 @@ Suggested body:
 ```markdown
 Hi rclone community,
 
-I built a small open-source macOS helper around rclone for people who want a local Google Drive backup without turning it into a destructive sync.
+I built an open-source wrapper around `rclone` for people who want an independent, versioned local backup of Google Drive on an external disk or SMB NAS without turning it into a destructive sync.
 
-Project:
-https://github.com/AlexanderSmyslowski/gdrive-tiger-backup
+- Homepage: https://alexandersmyslowski.github.io/gdrive-tiger-backup/
+- GitHub (MIT): https://github.com/AlexanderSmyslowski/gdrive-tiger-backup
+- Omarchy 4 plugin (Linux): https://github.com/AlexanderSmyslowski/omarchy-drive-backup
 
-What it does:
+What it adds on top of `rclone copy` (`drive.readonly`) + `--backup-dir` + optional `rclone crypt`:
 
-- backs up My Drive, Shared Drives, and "Shared with me"
-- exports Google Docs, Sheets, and Slides as docx/xlsx/pptx
-- uses `rclone copy`, so it does not delete or modify files in Google Drive
-- supports external disks through an exact-target mount observer in its menu bar controller
-- supports NAS/network destinations and scheduled backups
-- includes a small multilingual Mac OS X Tiger-style setup/status app for macOS
+- **Read-only by construction:** backs up My Drive, Shared Drives, and "Shared with me", exports Google Docs/Sheets/Slides to `.docx`/`.xlsx`/`.pptx`, and never modifies or deletes anything in Drive.
+- **Unattended NAS/disk safeguards:** verifies exact APFS volume UUID / SMB NAS share identity before writing, silently mounts SMB shares, catches up missed scheduled runs, and stops cleanly if a NAS disappears or a transfer stalls.
+- **Guided own-OAuth-client setup:** with Google retiring rclone's shared OAuth client, a step-by-step assistant helps non-technical users create their own free Google Cloud OAuth client (~3 minutes, ingesting the JSON via a private temporary config rather than CLI arguments).
+- **Native macOS app + Linux CLI:** universal Apple-notarized `.pkg` + Homebrew Cask on macOS (AppKit, zero Electron, Modern & optional Mac OS X 10.4 Tiger look, bundles SHA-256-verified `rclone` + `jq` or prefers Homebrew copies), plus `drive-backup` CLI + systemd timer (`hourly`/`daily`/`manual`) + AUR packaging on Linux.
 
-It is not affiliated with rclone; it is just a helper that uses rclone as the transfer engine. I thought it might be useful for macOS users looking for a simple external-disk or NAS Google Drive backup workflow.
+Not affiliated with rclone — just standing on its shoulders. Feedback and edge-case reports are very welcome!
 ```
