@@ -1,0 +1,697 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GDrive Backup Tiger — Versioned Google Drive Backups for macOS &amp; Linux</title>
+  <meta name="description" content="Google Drive syncs your files. This app backs them up. Free, open-source, Apple-notarized Mac app &amp; Linux CLI for versioned, read-only Google Drive backups to an external disk or SMB NAS.">
+  <link rel="canonical" href="https://alexandersmyslowski.github.io/gdrive-tiger-backup/">
+  <link rel="icon" type="image/png" href="images/app-icon.png">
+  <link rel="apple-touch-icon" href="images/app-icon.png">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="GDrive Backup Tiger — Google Drive syncs your files. This app backs them up.">
+  <meta property="og:description" content="Free, open-source, Apple-notarized Mac app (Modern &amp; Mac OS X 10.4 Tiger look) + Linux/Omarchy CLI for versioned, read-only Google Drive backups to a disk or NAS.">
+  <meta property="og:url" content="https://alexandersmyslowski.github.io/gdrive-tiger-backup/">
+  <meta property="og:image" content="https://alexandersmyslowski.github.io/gdrive-tiger-backup/images/social-preview.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="GDrive Backup Tiger — Versioned Google Drive Backups">
+  <meta name="twitter:description" content="Free, MIT-licensed, Apple-notarized Mac app &amp; Linux CLI for read-only, versioned Google Drive backups to an external disk or NAS.">
+  <meta name="twitter:image" content="https://alexandersmyslowski.github.io/gdrive-tiger-backup/images/social-preview.png">
+  <style>
+    :root {
+      --bg: #ffffff;
+      --surface: #f5f6f8;
+      --surface-2: #eef1f5;
+      --border: rgba(15, 23, 42, 0.1);
+      --text: #0f172a;
+      --muted: #475569;
+      --accent: #1d6bf3;
+      --accent-hover: #1558cf;
+      --accent-soft: rgba(29, 107, 243, 0.1);
+      --ok: #15803d;
+      --ok-soft: rgba(21, 128, 61, 0.11);
+      --code-bg: #0f172a;
+      --code-text: #f8fafc;
+      --shadow: 0 18px 50px rgba(15, 23, 42, 0.12);
+      --radius: 16px;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0b0f17;
+        --surface: #121824;
+        --surface-2: #182132;
+        --border: rgba(226, 232, 240, 0.12);
+        --text: #f1f5f9;
+        --muted: #94a3b8;
+        --accent: #4f94ff;
+        --accent-hover: #74abff;
+        --accent-soft: rgba(79, 148, 255, 0.16);
+        --ok: #4ade80;
+        --ok-soft: rgba(74, 222, 128, 0.14);
+        --code-bg: #05080f;
+        --code-text: #e2e8f0;
+        --shadow: 0 22px 60px rgba(0, 0, 0, 0.45);
+      }
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
+    }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .container { max-width: 1040px; margin: 0 auto; padding: 0 22px; }
+
+    /* Header */
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      backdrop-filter: saturate(180%) blur(14px);
+      -webkit-backdrop-filter: saturate(180%) blur(14px);
+      background: color-mix(in srgb, var(--bg) 82%, transparent);
+      border-bottom: 1px solid var(--border);
+    }
+    .nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 60px;
+      gap: 16px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 1rem;
+      color: var(--text);
+      letter-spacing: -0.01em;
+    }
+    .brand-dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 35% 30%, #86efac, #16a34a 70%, #14532d);
+      box-shadow: 0 0 0 3px var(--ok-soft);
+      flex-shrink: 0;
+    }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      font-size: 0.92rem;
+    }
+    .nav-links a { color: var(--muted); font-weight: 500; }
+    .nav-links a:hover { color: var(--text); text-decoration: none; }
+    .lang-toggle {
+      display: inline-flex;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 2px;
+      background: var(--surface);
+    }
+    .lang-toggle button {
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      font: inherit;
+      font-size: 0.8rem;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+    .lang-toggle button.active {
+      background: var(--accent);
+      color: #fff;
+    }
+
+    /* Hero */
+    .hero { padding: 56px 0 36px; text-align: center; }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      background: var(--ok-soft);
+      color: var(--ok);
+      font-size: 0.84rem;
+      font-weight: 600;
+      margin-bottom: 18px;
+    }
+    h1 {
+      font-size: clamp(2.1rem, 4.8vw, 3.35rem);
+      line-height: 1.08;
+      letter-spacing: -0.03em;
+      margin: 0 auto 16px;
+      max-width: 18ch;
+    }
+    .lead {
+      font-size: clamp(1.04rem, 2vw, 1.2rem);
+      color: var(--muted);
+      max-width: 60ch;
+      margin: 0 auto 28px;
+    }
+    .cta-row {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 12px 20px;
+      border-radius: 12px;
+      font-weight: 600;
+      font-size: 0.96rem;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      transition: transform 0.12s ease, background 0.12s ease;
+    }
+    .btn:hover { text-decoration: none; transform: translateY(-1px); background: var(--surface-2); }
+    .btn-primary {
+      background: var(--accent);
+      border-color: transparent;
+      color: #fff;
+    }
+    .btn-primary:hover { background: var(--accent-hover); color: #fff; }
+    .brew-bar {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      max-width: 100%;
+      background: var(--code-bg);
+      color: var(--code-text);
+      padding: 10px 14px;
+      border-radius: 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.85rem;
+      margin-bottom: 24px;
+      overflow-x: auto;
+    }
+    .brew-bar code { white-space: nowrap; }
+    .copy-btn {
+      border: 1px solid rgba(255,255,255,0.2);
+      background: rgba(255,255,255,0.08);
+      color: #fff;
+      font: inherit;
+      font-size: 0.78rem;
+      padding: 4px 10px;
+      border-radius: 8px;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .copy-btn:hover { background: rgba(255,255,255,0.18); }
+
+    .trust-strip {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 10px 22px;
+      font-size: 0.86rem;
+      color: var(--muted);
+      margin-bottom: 34px;
+    }
+    .trust-strip span { display: inline-flex; align-items: center; gap: 6px; }
+
+    /* Interactive Preview */
+    .showcase {
+      max-width: 780px;
+      margin: 0 auto 20px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 16px 16px 20px;
+      box-shadow: var(--shadow);
+    }
+    .showcase.tiger-frame {
+      background: repeating-linear-gradient(
+        0deg,
+        #eceff3 0px,
+        #eceff3 2px,
+        #dfe5ec 2px,
+        #dfe5ec 4px
+      );
+      border-color: rgba(37, 99, 235, 0.35);
+    }
+    .showcase.tiger-frame .showcase-caption { color: #1e293b; }
+    .tabs {
+      display: inline-flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 6px;
+      padding: 4px;
+      border-radius: 12px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      margin-bottom: 14px;
+    }
+    .tabs button {
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      font: inherit;
+      font-size: 0.86rem;
+      font-weight: 600;
+      padding: 7px 14px;
+      border-radius: 9px;
+      cursor: pointer;
+    }
+    .tabs button.active {
+      background: var(--accent);
+      color: #fff;
+    }
+    .showcase img {
+      display: block;
+      width: 100%;
+      max-width: 680px;
+      margin: 0 auto;
+      border-radius: 12px;
+      height: auto;
+    }
+    .showcase-caption {
+      margin: 12px 0 0;
+      font-size: 0.88rem;
+      color: var(--muted);
+    }
+
+    /* Sections */
+    section { padding: 48px 0; border-top: 1px solid var(--border); }
+    h2 {
+      font-size: clamp(1.5rem, 3vw, 2.05rem);
+      letter-spacing: -0.02em;
+      margin: 0 0 12px;
+    }
+    .section-lead { color: var(--muted); max-width: 66ch; margin: 0 0 28px; }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 16px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px;
+    }
+    .card h3 { margin: 0 0 8px; font-size: 1.04rem; letter-spacing: -0.01em; }
+    .card p { margin: 0; color: var(--muted); font-size: 0.94rem; }
+
+    /* Comparison table */
+    .table-wrap {
+      overflow-x: auto;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      background: var(--surface);
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 0.94rem; }
+    th, td { padding: 14px 16px; text-align: left; border-bottom: 1px solid var(--border); }
+    tr:last-child td { border-bottom: 0; }
+    th { font-weight: 700; background: var(--surface-2); }
+    td:first-child { font-weight: 600; white-space: nowrap; }
+
+    /* Split Linux section */
+    .split {
+      display: grid;
+      grid-template-columns: 1.05fr 1fr;
+      gap: 28px;
+      align-items: center;
+    }
+    .split img {
+      width: 100%;
+      border-radius: 14px;
+      border: 1px solid var(--border);
+      box-shadow: var(--shadow);
+    }
+    pre {
+      background: var(--code-bg);
+      color: var(--code-text);
+      padding: 14px 16px;
+      border-radius: 12px;
+      overflow-x: auto;
+      font-size: 0.85rem;
+      line-height: 1.5;
+    }
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 32px 0 48px;
+      color: var(--muted);
+      font-size: 0.88rem;
+    }
+    .footer-row {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 12px 24px;
+      align-items: center;
+    }
+    .footer-links { display: flex; flex-wrap: wrap; gap: 16px; }
+    [data-lang] { display: none; }
+    html[data-active-lang="en"] [data-lang="en"] { display: revert; }
+    html[data-active-lang="de"] [data-lang="de"] { display: revert; }
+    @media (max-width: 780px) {
+      .nav-links a.hide-mobile { display: none; }
+      .split { grid-template-columns: 1fr; }
+    }
+  </style>
+  <script>
+    (function () {
+      var saved = null;
+      try { saved = localStorage.getItem("gdt-lang"); } catch (e) {}
+      var lang = saved || ((navigator.language || "").toLowerCase().startsWith("de") ? "de" : "en");
+      document.documentElement.setAttribute("data-active-lang", lang);
+      document.documentElement.lang = lang;
+    })();
+  </script>
+</head>
+<body>
+  <header>
+    <div class="container nav">
+      <a class="brand" href="#">
+        <span class="brand-dot" aria-hidden="true"></span>
+        <span>GDrive Backup Tiger</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary">
+        <a class="hide-mobile" href="#why"><span data-lang="en">Why</span><span data-lang="de">Warum</span></a>
+        <a class="hide-mobile" href="#features"><span data-lang="en">Features</span><span data-lang="de">Funktionen</span></a>
+        <a class="hide-mobile" href="#linux">Linux &amp; Omarchy</a>
+        <a href="https://github.com/AlexanderSmyslowski/gdrive-tiger-backup">GitHub</a>
+        <div class="lang-toggle" role="group" aria-label="Language">
+          <button type="button" id="btn-en" onclick="setLang('en')">EN</button>
+          <button type="button" id="btn-de" onclick="setLang('de')">DE</button>
+        </div>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <div class="container hero">
+      <div class="pill">
+        <span data-lang="en">✓ Apple Developer ID Signed &amp; Notarized · <span class="ver-label">v2.12.1</span></span>
+        <span data-lang="de">✓ Von Apple signiert &amp; notarisiert · <span class="ver-label">v2.12.1</span></span>
+      </div>
+
+      <h1>
+        <span data-lang="en">Google Drive syncs your files. This app backs them up.</span>
+        <span data-lang="de">Google Drive synchronisiert. Diese App sichert wirklich.</span>
+      </h1>
+
+      <p class="lead">
+        <span data-lang="en">A free, open-source Mac app and Linux CLI that keep an independent, versioned, read-only copy of your Google Drive on an external disk or SMB NAS — no Terminal needed.</span>
+        <span data-lang="de">Eine kostenlose Open-Source-App für macOS (und Linux), die zeitgesteuert eine unabhängige, versionierte, rein lesende Kopie deines Google Drive auf einer externen Festplatte oder einem NAS ablegt — ganz ohne Terminal.</span>
+      </p>
+
+      <div class="cta-row">
+        <a class="btn btn-primary" id="pkg-download" href="https://github.com/AlexanderSmyslowski/gdrive-tiger-backup/releases/download/v2.12.1/GDrive-Backup-Tiger-2.12.1.pkg">
+          <span data-lang="en">Download macOS Installer (.pkg)</span>
+          <span data-lang="de">macOS-Installer laden (.pkg)</span>
+        </a>
+        <a class="btn" href="https://github.com/AlexanderSmyslowski/gdrive-tiger-backup/releases/latest">
+          <span data-lang="en">Release Notes &amp; SHA-256</span>
+          <span data-lang="de">Release-Infos &amp; SHA-256</span>
+        </a>
+        <a class="btn" href="https://github.com/AlexanderSmyslowski/gdrive-tiger-backup">
+          <span data-lang="en">View Source on GitHub</span>
+          <span data-lang="de">Quellcode auf GitHub</span>
+        </a>
+      </div>
+
+      <div>
+        <div class="brew-bar">
+          <code>brew install --cask alexandersmyslowski/tap/gdrive-backup-tiger</code>
+          <button type="button" class="copy-btn" onclick="copyBrew(this)">
+            <span data-lang="en">Copy</span><span data-lang="de">Kopieren</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="trust-strip">
+        <span><span data-lang="en">macOS 13+ Universal (Apple Silicon &amp; Intel)</span><span data-lang="de">macOS 13+ Universal (Apple Silicon &amp; Intel)</span></span>
+        <span>·</span>
+        <span><span data-lang="en">Native AppKit (no Electron)</span><span data-lang="de">Natives AppKit (kein Electron)</span></span>
+        <span>·</span>
+        <span><span data-lang="en">Read-only Google Drive access</span><span data-lang="de">Nur Lesezugriff auf Google Drive</span></span>
+        <span>·</span>
+        <span><span data-lang="en">MIT License · Zero telemetry</span><span data-lang="de">MIT-Lizenz · Keine Telemetrie</span></span>
+      </div>
+
+      <div class="showcase" id="showcase">
+        <div class="tabs" role="tablist" aria-label="App screenshots">
+          <button type="button" class="active" data-shot="modern" onclick="setShot('modern')">
+            <span data-lang="en">Modern macOS</span><span data-lang="de">Modernes macOS</span>
+          </button>
+          <button type="button" data-shot="tiger" onclick="setShot('tiger')">
+            <span data-lang="en">Tiger (Mac OS X 10.4)</span><span data-lang="de">Tiger (Mac OS X 10.4)</span>
+          </button>
+          <button type="button" data-shot="history" onclick="setShot('history')">
+            <span data-lang="en">Per-Destination History</span><span data-lang="de">Verlauf pro Ziel</span>
+          </button>
+        </div>
+        <img id="shot-img" src="images/overview.png" width="680" alt="GDrive Backup Tiger overview window">
+        <p class="showcase-caption" id="shot-caption">
+          <span data-lang="en">Overview in the modern macOS look: last completed backup, next run, and each drive or NAS at a glance.</span>
+          <span data-lang="de">Übersicht im modernen macOS-Design: letztes erfolgreiches Backup, nächster Lauf und jedes Laufwerk/NAS auf einen Blick.</span>
+        </p>
+      </div>
+    </div>
+
+    <section id="why">
+      <div class="container">
+        <h2>
+          <span data-lang="en">Sync is not a backup</span>
+          <span data-lang="de">Synchronisierung ist kein Backup</span>
+        </h2>
+        <p class="section-lead">
+          <span data-lang="en">Delete a folder by mistake, or let ransomware encrypt a synced drive, and Google Drive for desktop mirrors the damage straight back to the cloud. GDrive Backup Tiger keeps an independent copy on hardware you own.</span>
+          <span data-lang="de">Wird ein Ordner versehentlich gelöscht oder durch Ransomware verschlüsselt, spiegelt „Google Drive für Desktop“ den Schaden direkt in die Cloud. GDrive Backup Tiger hält eine unabhängige Kopie auf deiner eigenen Hardware.</span>
+        </p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th><span data-lang="en">Alternative</span><span data-lang="de">Alternative</span></th>
+                <th><span data-lang="en">Difference</span><span data-lang="de">Unterschied</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Google Drive for desktop</td>
+                <td>
+                  <span data-lang="en">Two-way sync, not a backup — accidental deletions and ransomware propagate back to Drive.</span>
+                  <span data-lang="de">Zwei-Wege-Sync, kein Backup — Löschungen und Ransomware werden direkt nach Google Drive übertragen.</span>
+                </td>
+              </tr>
+              <tr>
+                <td>Plain <code>rclone</code> + cron</td>
+                <td>
+                  <span data-lang="en">Same solid transfer engine underneath; this adds read-only safety rails, APFS/SMB target verification, NAS stall watchdogs, versioned verified restore, a guided Google OAuth assistant, and a native UI.</span>
+                  <span data-lang="de">Nutzt dieselbe bewährte Engine darunter; ergänzt aber Lese-Schutz, APFS-/SMB-Zielprüfung, NAS-Watchdog, verifizierte Wiederherstellung, Google-OAuth-Assistent und native Oberfläche.</span>
+                </td>
+              </tr>
+              <tr>
+                <td><span data-lang="en">NAS vendor apps</span><span data-lang="de">NAS-Hersteller-Apps</span></td>
+                <td>
+                  <span data-lang="en">Locked to one NAS brand. GDrive Backup Tiger works with any SMB NAS <em>and</em> plain USB/APFS drives, leaves plain files readable without the app, and includes a Linux &amp; Omarchy edition.</span>
+                  <span data-lang="de">An einen NAS-Hersteller gebunden. GDrive Backup Tiger läuft mit jedem SMB-NAS <em>und</em> USB-/APFS-Platten, lässt Dateien direkt lesbar und bietet zusätzlich eine Linux-/Omarchy-Edition.</span>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section id="features">
+      <div class="container">
+        <h2>
+          <span data-lang="en">Built for unattended reliability</span>
+          <span data-lang="de">Gebaut für verlässliche Backups im Hintergrund</span>
+        </h2>
+        <p class="section-lead">
+          <span data-lang="en">Built on top of <a href="https://rclone.org">rclone</a> (bundled with pinned SHA-256 verification; Homebrew copies preferred if installed).</span>
+          <span data-lang="de">Baut auf <a href="https://rclone.org">rclone</a> auf (mit SHA-256-Prüfung gebündelt; vorhandene Homebrew-Versionen werden bevorzugt).</span>
+        </p>
+        <div class="grid">
+          <div class="card">
+            <h3><span data-lang="en">Strictly read-only on Drive</span><span data-lang="de">Rein lesend auf Google Drive</span></h3>
+            <p>
+              <span data-lang="en">Uses <code>drive.readonly</code> and <code>rclone copy</code> — the app never edits, moves, or deletes anything in your Google Drive.</span>
+              <span data-lang="de">Nutzt <code>drive.readonly</code> und <code>rclone copy</code> — die App verändert oder löscht niemals etwas in deinem Google Drive.</span>
+            </p>
+          </div>
+          <div class="card">
+            <h3><span data-lang="en">Version retention &amp; verified restore</span><span data-lang="de">Versionierung &amp; geprüfte Wiederherstellung</span></h3>
+            <p>
+              <span data-lang="en">Keeps earlier versions of changed and deleted files, exports Google Docs/Sheets/Slides to Office formats, and verifies restored files with SHA-256.</span>
+              <span data-lang="de">Bewahrt frühere Versionen geänderter/gelöschter Dateien, exportiert Google Docs/Sheets/Slides in Office-Formate und prüft Wiederherstellungen per SHA-256.</span>
+            </p>
+          </div>
+          <div class="card">
+            <h3><span data-lang="en">APFS &amp; SMB NAS safeguards</span><span data-lang="de">APFS- &amp; SMB-NAS-Schutzmechanismen</span></h3>
+            <p>
+              <span data-lang="en">Verifies exact volume UUID and NAS share identity so it never writes to the wrong mount, remounts SMB silently, catches up missed runs, and stops cleanly if a NAS disappears.</span>
+              <span data-lang="de">Prüft exakte Volume-UUID und NAS-Freigabe, mountet SMB lautlos, holt verpasste Läufe nach und stoppt sauber, falls ein NAS mitten im Backup verschwindet.</span>
+            </p>
+          </div>
+          <div class="card">
+            <h3><span data-lang="en">Own Google OAuth client in 3 minutes</span><span data-lang="de">Eigene Google-Kennung in 3 Minuten</span></h3>
+            <p>
+              <span data-lang="en">Google is retiring rclone's shared client. A built-in step-by-step assistant opens each Cloud Console page and imports the downloaded JSON automatically — no Terminal required.</span>
+              <span data-lang="de">Google schaltet die gemeinsame rclone-Kennung ab. Ein geführter Assistent öffnet jede Seite der Cloud Console und übernimmt die JSON-Datei automatisch — ohne Terminal.</span>
+            </p>
+          </div>
+          <div class="card">
+            <h3><span data-lang="en">Optional end-to-end encryption</span><span data-lang="de">Optionale Ende-zu-Ende-Verschlüsselung</span></h3>
+            <p>
+              <span data-lang="en">Supports unlocked encrypted APFS volumes or full <code>rclone crypt</code> encryption with encrypted filenames and verified restores.</span>
+              <span data-lang="de">Unterstützt verschlüsselte APFS-Volumes oder vollständige <code>rclone crypt</code>-Verschlüsselung inkl. Dateinamen und verifiziertem Restore.</span>
+            </p>
+          </div>
+          <div class="card">
+            <h3><span data-lang="en">Modern look, or 2005 Tiger Aqua</span><span data-lang="de">Modernes Design oder Tiger Aqua (2005)</span></h3>
+            <p>
+              <span data-lang="en">Defaults to clean native macOS UI (Light &amp; Dark mode) in 7 languages — or flip to classic Mac OS X 10.4 Tiger pinstripes and glossy Aqua buttons anytime in Settings.</span>
+              <span data-lang="de">Standardmäßig natives macOS-Design (Hell &amp; Dunkel) in 7 Sprachen — oder jederzeit per Klick umschaltbar auf den klassischen Mac-OS-X-10.4-Tiger-Look.</span>
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="linux">
+      <div class="container split">
+        <div>
+          <h2>
+            <span data-lang="en">Also on Linux &amp; Omarchy</span>
+            <span data-lang="de">Auch für Linux &amp; Omarchy</span>
+          </h2>
+          <p class="section-lead">
+            <span data-lang="en"><strong>Drive Backup</strong> brings the same read-only backup engine to Linux with a systemd user timer, selectable schedules (<code>hourly</code> / <code>daily</code> / <code>manual</code>), AUR packaging, Waybar JSON output, and a native <a href="https://github.com/AlexanderSmyslowski/omarchy-drive-backup">Omarchy 4 bar widget &amp; panel</a>.</span>
+            <span data-lang="de"><strong>Drive Backup</strong> bringt dieselbe Backup-Engine auf Linux — mit systemd-Timer, wählbarem Zeitplan (<code>hourly</code> / <code>daily</code> / <code>manual</code>), AUR-Paket, Waybar-Ausgabe und eigenem <a href="https://github.com/AlexanderSmyslowski/omarchy-drive-backup">Omarchy-4-Bar-Widget &amp; Panel</a>.</span>
+          </p>
+          <pre><code># Omarchy 4 plugin
+omarchy plugin add https://github.com/AlexanderSmyslowski/omarchy-drive-backup.git --enable
+
+# Linux CLI commands
+drive-backup setup
+drive-backup schedule daily
+drive-backup status</code></pre>
+          <p><a href="https://github.com/AlexanderSmyslowski/gdrive-tiger-backup/blob/main/docs/linux.md"><span data-lang="en">Read the Linux documentation →</span><span data-lang="de">Zur Linux-Dokumentation →</span></a></p>
+        </div>
+        <div>
+          <img src="images/omarchy-plugin.png" alt="Drive Backup Omarchy 4 bar widget and panel">
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container footer-row">
+      <div>
+        <strong>GDrive Backup Tiger</strong> ·
+        <span data-lang="en">Free &amp; open source (MIT) · Built on rclone · Apple Developer ID <code>KV679G5RVM</code></span>
+        <span data-lang="de">Kostenlos &amp; Open Source (MIT) · Basiert auf rclone · Apple Developer ID <code>KV679G5RVM</code></span>
+      </div>
+      <div class="footer-links">
+        <a href="https://github.com/AlexanderSmyslowski/gdrive-tiger-backup">GitHub</a>
+        <a href="https://github.com/AlexanderSmyslowski/gdrive-tiger-backup/releases/latest">Releases</a>
+        <a href="https://github.com/AlexanderSmyslowski/gdrive-tiger-backup/blob/main/CHANGELOG.md">Changelog</a>
+        <a href="https://github.com/AlexanderSmyslowski/gdrive-tiger-backup/blob/main/docs/reference.md">Docs</a>
+        <a href="https://github.com/AlexanderSmyslowski/gdrive-tiger-backup/blob/main/PRIVACY.md"><span data-lang="en">Privacy</span><span data-lang="de">Datenschutz</span></a>
+        <a href="https://github.com/AlexanderSmyslowski/gdrive-tiger-backup/blob/main/LICENSE">MIT License</a>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    var SHOTS = {
+      modern: {
+        src: "images/overview.png",
+        tiger: false,
+        en: "Overview in the modern macOS look: last completed backup, next run, and each drive or NAS at a glance.",
+        de: "Übersicht im modernen macOS-Design: letztes erfolgreiches Backup, nächster Lauf und jedes Laufwerk/NAS auf einen Blick."
+      },
+      tiger: {
+        src: "images/overview-tiger.png",
+        tiger: true,
+        en: "Miss 2005? Flip the entire app to Mac OS X 10.4 Tiger — pinstripes, glossy Aqua buttons, and a green orb.",
+        de: "Nostalgie-Modus: Schalte die App jederzeit in den Mac-OS-X-10.4-Tiger-Look mit Nadelstreifen, Aqua-Buttons und grünem Orb."
+      },
+      history: {
+        src: "images/overview-history.png",
+        tiger: false,
+        en: "Expand any external drive or NAS to inspect its recent completed backups, duration, and outcome.",
+        de: "Klappe jede externe Festplatte oder dein NAS auf, um die letzten Läufe mit Datum, Dauer und Ergebnis zu prüfen."
+      }
+    };
+    var currentShot = "modern";
+
+    function updateLangButtons(lang) {
+      document.getElementById("btn-en").classList.toggle("active", lang === "en");
+      document.getElementById("btn-de").classList.toggle("active", lang === "de");
+    }
+    function setLang(lang) {
+      document.documentElement.setAttribute("data-active-lang", lang);
+      document.documentElement.lang = lang;
+      try { localStorage.setItem("gdt-lang", lang); } catch (e) {}
+      updateLangButtons(lang);
+      renderCaption();
+    }
+    function renderCaption() {
+      var cap = document.getElementById("shot-caption");
+      cap.innerHTML = '<span data-lang="en">' + SHOTS[currentShot].en + '</span><span data-lang="de">' + SHOTS[currentShot].de + '</span>';
+    }
+    function setShot(key) {
+      currentShot = key;
+      var s = SHOTS[key];
+      document.getElementById("shot-img").src = s.src;
+      document.getElementById("showcase").classList.toggle("tiger-frame", !!s.tiger);
+      document.querySelectorAll(".tabs button").forEach(function (b) {
+        b.classList.toggle("active", b.getAttribute("data-shot") === key);
+      });
+      renderCaption();
+    }
+    function copyBrew(btn) {
+      var cmd = "brew install --cask alexandersmyslowski/tap/gdrive-backup-tiger";
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(cmd);
+      }
+      var lang = document.documentElement.getAttribute("data-active-lang") || "en";
+      btn.textContent = lang === "de" ? "Kopiert ✓" : "Copied ✓";
+      setTimeout(function () {
+        btn.innerHTML = '<span data-lang="en">Copy</span><span data-lang="de">Kopieren</span>';
+      }, 1800);
+    }
+
+    updateLangButtons(document.documentElement.getAttribute("data-active-lang") || "en");
+
+    // Gently keep version badge & direct .pkg link fresh with the latest GitHub release.
+    fetch("https://api.github.com/repos/AlexanderSmyslowski/gdrive-tiger-backup/releases/latest")
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (data) {
+        if (!data || !data.tag_name || !/^v\d+\.\d+\.\d+$/.test(data.tag_name)) return;
+        var ver = data.tag_name.slice(1);
+        document.querySelectorAll(".ver-label").forEach(function (el) { el.textContent = data.tag_name; });
+        var dl = document.getElementById("pkg-download");
+        if (dl) {
+          dl.href = "https://github.com/AlexanderSmyslowski/gdrive-tiger-backup/releases/download/" +
+            data.tag_name + "/GDrive-Backup-Tiger-" + ver + ".pkg";
+        }
+      })
+      .catch(function () {});
+  </script>
+</body>
+</html>

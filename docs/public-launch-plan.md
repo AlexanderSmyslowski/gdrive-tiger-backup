@@ -75,7 +75,10 @@ update costs the user permission prompts and can block a scheduled start.
 - [ ] A 30-second GIF of setup and the first backup (needs a real recording on
   a test account, see step 3).
 - [x] Social preview image uploaded (`docs/images/social-preview.png`).
-- [ ] Simple landing page via GitHub Pages with the same message and download.
+- [x] Simple landing page via GitHub Pages (`site/index.html` →
+  `https://alexandersmyslowski.github.io/gdrive-tiger-backup/`) with EN/DE
+  switch, interactive Modern/Tiger look preview, direct notarized download,
+  and Homebrew command.
 - [ ] Reconsider the name: "Tiger" refers to the visual style but suggests an
   old Mac OS X version; decide whether to keep it before the launch.
 - [x] Issue templates (bug report with the diagnostics report, feature
