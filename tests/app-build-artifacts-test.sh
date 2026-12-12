@@ -37,8 +37,8 @@ for artifact in \
 done
 
 /usr/bin/codesign --verify --deep --strict "$APP"
-/usr/bin/file "$APP/Contents/MacOS/GDriveBackupTiger" \
-  | /usr/bin/grep -Fq 'Mach-O universal binary with 2 architectures'
+binary_info="$(/usr/bin/file "$APP/Contents/MacOS/GDriveBackupTiger")"
+/usr/bin/grep -Fq 'Mach-O universal binary with 2 architectures' <<<"$binary_info"
 
 if /usr/bin/codesign --display --entitlements :- "$APP" >"$ENTITLEMENTS" 2>/dev/null &&
    [[ "$(/usr/libexec/PlistBuddy \
