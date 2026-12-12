@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.12.2 - 2026-12-12
+
+Security update for the bundled `rclone` helper binary (`v1.76.0` -> `v1.76.1`).
+
+- Security (macOS bundled tools): upgraded bundled `rclone` to `v1.76.1` (built with Go 1.27.5), incorporating upstream fixes for `--name-transform` path-segment validation, local symlink-escape vulnerabilities (`GHSA-m37p-m8f8-xmgf`, `GHSA-g3mf-7mc3-g25h`, `GHSA-5wv3-crj9-jw4r`), config newline injection (`GHSA-3q5q-6wjr-539h`), and Go standard-library HTTP/JSON CVEs.
+
 ## v2.12.1 - 2026-12-09
 
 Native macOS `Installer.app` update handoff (eliminating the unsigned-script prompt) and selectable Linux backup schedules.

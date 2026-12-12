@@ -148,7 +148,9 @@ write_config() {
 # downloaded file is read here, so nobody has to copy the secret by hand.
 
 remote_exists() {
-  rclone listremotes 2>/dev/null | grep -qxF "$REMOTE:"
+  local remotes
+  remotes="$(rclone listremotes 2>/dev/null || true)"
+  grep -qxF "$REMOTE:" <<<"$remotes"
 }
 
 remote_client_id() {
@@ -279,7 +281,7 @@ connect_google() {
   fi
   choose_google_client
   config="$(rclone_config_path)" || die "rclone did not report its configuration file"
-  if [[ -f "$config" ]] && head -c 64 "$config" | grep -q 'RCLONE_ENCRYPT'; then
+  if [[ -f "$config" ]] && grep -q 'RCLONE_ENCRYPT' < <(head -c 64 "$config"); then
     die "your rclone configuration is encrypted; connect with \"rclone config\" instead"
   fi
   printf '\nA browser opens for Google sign-in; the backup asks for read-only access.\n'

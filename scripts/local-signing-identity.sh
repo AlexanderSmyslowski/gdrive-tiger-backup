@@ -20,9 +20,10 @@ VALID_DAYS=3650
 WORK_DIR=""
 
 identity_exists() {
-  /usr/bin/security find-certificate -c "$IDENTITY_NAME" >/dev/null 2>&1 &&
-    /usr/bin/security find-identity -p codesigning 2>/dev/null |
-      /usr/bin/grep -Fq "\"$IDENTITY_NAME\""
+  local identities
+  /usr/bin/security find-certificate -c "$IDENTITY_NAME" >/dev/null 2>&1 || return 1
+  identities="$(/usr/bin/security find-identity -p codesigning 2>/dev/null || true)"
+  /usr/bin/grep -Fq "\"$IDENTITY_NAME\"" <<<"$identities"
 }
 
 resolve() {
