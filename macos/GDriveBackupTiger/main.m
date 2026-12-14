@@ -3392,12 +3392,14 @@ static void GDTAdvanceBackupNotificationAcceptedState(
 
 - (void)removeDeliveredBackupNotificationIdentifiers:
     (NSArray<NSString *> *)identifiers {
+    if (!NSBundle.mainBundle.bundleIdentifier.length) return;
     [UNUserNotificationCenter.currentNotificationCenter
         removeDeliveredNotificationsWithIdentifiers:identifiers];
 }
 
 - (void)removePendingBackupNotificationIdentifiers:
     (NSArray<NSString *> *)identifiers {
+    if (!NSBundle.mainBundle.bundleIdentifier.length) return;
     [UNUserNotificationCenter.currentNotificationCenter
         removePendingNotificationRequestsWithIdentifiers:identifiers];
 }
@@ -3460,12 +3462,20 @@ static void GDTAdvanceBackupNotificationAcceptedState(
 
 - (void)enumerateDeliveredBackupNotificationsWithCompletion:
     (void (^)(NSArray<UNNotification *> *notifications))completion {
+    if (!NSBundle.mainBundle.bundleIdentifier.length) {
+        if (completion) completion(@[]);
+        return;
+    }
     [UNUserNotificationCenter.currentNotificationCenter
         getDeliveredNotificationsWithCompletionHandler:completion];
 }
 
 - (void)enumeratePendingBackupNotificationRequestsWithCompletion:
     (void (^)(NSArray<UNNotificationRequest *> *requests))completion {
+    if (!NSBundle.mainBundle.bundleIdentifier.length) {
+        if (completion) completion(@[]);
+        return;
+    }
     [UNUserNotificationCenter.currentNotificationCenter
         getPendingNotificationRequestsWithCompletionHandler:completion];
 }
