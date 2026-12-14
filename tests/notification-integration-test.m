@@ -3552,7 +3552,11 @@ int main(void) {
                @"a failure introduced during cleanup stays latched and deduplicated");
         [cleanupRace.testDefaults removePersistentDomainForName:cleanupSuiteName];
 
+        delegate.removedNotificationIdentifiers = nil;
+        delegate.removedDeliveredNotificationIdentifiers = nil;
+        delegate.removedPendingNotificationIdentifiers = nil;
         delegate.extraDeliveredNotificationIdentifiers = @[
+            @"com.commcats.gdrivebackup.office.failure.100",
             @"com.commcats.gdrivebackup.office.missed.50"
         ];
         [delegate.testDefaults setDouble:200
@@ -4208,6 +4212,48 @@ int main(void) {
         [delegate.testDefaults removePersistentDomainForName:suiteName];
         [markerWriter.testDefaults
             removePersistentDomainForName:markerSuiteName];
+
+        // Consecutive hourly scheduled failures for the same profile must
+        // retire the previous failure banner instead of stacking duplicates.
+        NSString *hourlySuiteName =
+            [suiteName stringByAppendingString:@".hourly-single-alert"];
+        NotificationTestDelegate *hourlyDelegate =
+            [[NotificationTestDelegate alloc] init];
+        hourlyDelegate.testDefaults =
+            [[NSUserDefaults alloc] initWithSuiteName:hourlySuiteName];
+        hourlyDelegate.deliverySucceeds = YES;
+        NSDictionary<NSString *, NSString *> *hourlyFailureOne = @{
+            @"identifier": @"com.commcats.gdrivebackup.office.failure.1000",
+            @"kind": @"failure",
+            @"profileID": @"office",
+            @"issueTimestamp": @"1010",
+            @"issueOriginTimestamp": @"1000",
+            @"titleKey": @"backupNotificationFailureTitle",
+            @"bodyKey": @"backupNotificationFailureBody"
+        };
+        NSDictionary<NSString *, NSString *> *hourlyFailureTwo = @{
+            @"identifier": @"com.commcats.gdrivebackup.office.failure.4600",
+            @"kind": @"failure",
+            @"profileID": @"office",
+            @"issueTimestamp": @"4610",
+            @"issueOriginTimestamp": @"4600",
+            @"titleKey": @"backupNotificationFailureTitle",
+            @"bodyKey": @"backupNotificationFailureBody"
+        };
+        Process(hourlyDelegate, hourlyFailureOne);
+        Process(hourlyDelegate, hourlyFailureTwo);
+        NSArray<NSString *> *remainingDelivered =
+            [hourlyDelegate.testDefaults stringArrayForKey:
+                @"GDTBackupNotification.office.deliveredFailureIdentifiers"];
+        Assert(hourlyDelegate.deliveryCalls == 2 &&
+               [hourlyDelegate.removedDeliveredNotificationIdentifiers
+                   isEqualToArray:@[@"com.commcats.gdrivebackup.office.failure.1000"]] &&
+               [hourlyDelegate.removedPendingNotificationIdentifiers
+                   isEqualToArray:@[@"com.commcats.gdrivebackup.office.failure.1000"]] &&
+               [remainingDelivered
+                   isEqualToArray:@[@"com.commcats.gdrivebackup.office.failure.4600"]],
+               @"consecutive scheduled failures retire older failure alerts instead of stacking");
+        [hourlyDelegate.testDefaults removePersistentDomainForName:hourlySuiteName];
     }
 
     if (failures > 0) {

@@ -79,6 +79,9 @@ case "${1:-}" in
     exit 0
     ;;
   copy)
+    if [[ -n "${FAKE_RCLONE_ARGS_LOG:-}" ]]; then
+      printf '%s\n' "$*" >>"$FAKE_RCLONE_ARGS_LOG"
+    fi
     if [[ " $* " == *' --ignore-existing '* ]]; then
       mkdir -p "$3"
       /bin/cp -R -n "$2"/. "$3"/ 2>/dev/null || true
@@ -632,6 +635,33 @@ test_low_free_space_stops_before_copying() {
   fi
 }
 
+test_macos_smbfs_uses_nfd_name_transform() {
+  local name="macOS SMB NAS backups normalize destination paths to Unicode NFD"
+  local args_log status
+  prepare_test_environment
+  args_log="$TEST_TMP/rclone-args.log"
+  : >"$args_log"
+
+  run_backup FAKE_RCLONE_ARGS_LOG="$args_log"
+  status=$?
+
+  if [[ "$(/usr/bin/uname -s)" == "Darwin" ]]; then
+    if [[ "$status" == "0" ]] &&
+       /usr/bin/grep -Fq -- '--name-transform all,nfd' "$args_log"; then
+      pass "$name"
+    else
+      fail "$name (status=$status args=$(cat "$args_log"))"
+    fi
+  else
+    if [[ "$status" == "0" ]] &&
+       ! /usr/bin/grep -Fq -- '--name-transform all,nfd' "$args_log"; then
+      pass "$name (skipped on non-macOS)"
+    else
+      fail "$name (status=$status unexpected nfd on non-macOS)"
+    fi
+  fi
+}
+
 # Keep individual failure cases quick to reproduce locally.
 if (( $# > 0 )); then
   for selected_test in "$@"; do
@@ -662,6 +692,7 @@ test_completed_window_does_not_need_copy_tools
 test_other_destination_does_not_complete_window
 test_daily_window_attempts_are_bounded
 test_low_free_space_stops_before_copying
+test_macos_smbfs_uses_nfd_name_transform
 
 if (( failures > 0 )); then
   printf '%d backup robustness test(s) failed.\n' "$failures"

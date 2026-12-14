@@ -1,5 +1,12 @@
 # Changelog
 
+## v2.12.3 - 2026-12-14
+
+Fix macOS SMB NAS backups for existing folders with umlauts/accents (Unicode NFD) and stop consecutive automatic-failure notifications from stacking.
+
+- Fix (macOS SMB NAS): when copying to an unencrypted macOS `smbfs` share, transform destination path names to Unicode NFD (`--name-transform all,nfd`) so `rclone` matches the on-disk NFD directory names exposed by macOS `smbfs` instead of failing with `mkdir ...: file exists` on existing folders containing umlauts or accents.
+- Fix (Mac notifications): when delivering a new automatic failure or missed-run alert for a profile, retire all older failure/missed alerts for that profile from Notification Center instead of stacking duplicate banners across consecutive hourly or daily failures.
+
 ## v2.12.2 - 2026-12-12
 
 Security update for the bundled `rclone` helper binary (`v1.76.0` -> `v1.76.1`).

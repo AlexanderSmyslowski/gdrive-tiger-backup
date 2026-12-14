@@ -4544,6 +4544,16 @@ if [[ "$NAS_NAME_CODEC_ENABLED" == "1" ]]; then
   done
 fi
 
+if [[ "$GDT_PLATFORM" == "macos" && "$BACKUP_TARGET" == "nas" &&
+      "$ENCRYPTION" != "rclone-crypt" &&
+      "${MACOS_NAS_MOUNT_IDENTITY:-}" == smbfs\|* ]]; then
+  # macOS smbfs stores and enumerates non-ASCII names in Unicode NFD, while
+  # Google Drive returns NFC. Without NFD normalization on the copy target,
+  # rclone can hit stat(NFC)->ENOENT followed by mkdir(NFC)->EEXIST on
+  # existing folders containing umlauts or accents.
+  RCLONE_OPTS+=(--name-transform "all,nfd")
+fi
+
 if [[ "$ENCRYPTION" == "apfs" || ( "$BACKUP_TARGET" == "nas" && "$ENCRYPTION" == "none" ) ]]; then
   RCLONE_OPTS+=(--one-file-system)
 fi

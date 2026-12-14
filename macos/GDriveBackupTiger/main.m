@@ -3406,17 +3406,7 @@ static void GDTAdvanceBackupNotificationAcceptedState(
     (NSDictionary<NSString *, NSString *> *)decision {
     NSString *profileID = decision[@"profileID"];
     NSString *identifier = decision[@"identifier"];
-    NSString *supersededIdentifier = decision[@"supersedesIdentifier"];
-    if (!profileID.length || !identifier.length ||
-        !supersededIdentifier.length ||
-        [identifier isEqualToString:supersededIdentifier]) {
-        return;
-    }
-    NSArray<NSString *> *safeSuperseded =
-        [GDTBackupNotificationPolicy
-            failureNotificationIdentifiersForProfileID:profileID
-                                  candidateIdentifiers:@[supersededIdentifier]];
-    if (safeSuperseded.count != 1) return;
+    if (!profileID.length || !identifier.length) return;
 
     NSUserDefaults *defaults = [self backupNotificationDefaultsStore];
     NSString *deliveredKey =
@@ -3425,13 +3415,47 @@ static void GDTAdvanceBackupNotificationAcceptedState(
     NSMutableArray<NSString *> *identifiers =
         [[defaults stringArrayForKey:deliveredKey] mutableCopy] ?:
         [NSMutableArray array];
-    [identifiers removeObject:supersededIdentifier];
+
+    NSMutableOrderedSet<NSString *> *retireCandidates = [NSMutableOrderedSet orderedSet];
+    NSString *supersededIdentifier = decision[@"supersedesIdentifier"];
+    if (supersededIdentifier.length && ![identifier isEqualToString:supersededIdentifier]) {
+        [retireCandidates addObject:supersededIdentifier];
+    }
+    // Keep at most one current persistent automatic-failure alert per profile:
+    // consecutive scheduled failures (e.g. hourly runs) retire earlier failure
+    // banners for the same profile instead of stacking duplicates.
+    for (id existing in identifiers) {
+        if ([existing isKindOfClass:NSString.class] &&
+            [(NSString *)existing length] > 0 &&
+            ![(NSString *)existing isEqualToString:identifier]) {
+            [retireCandidates addObject:existing];
+        }
+    }
+
+    NSArray<NSString *> *safeSuperseded = retireCandidates.count
+        ? [GDTBackupNotificationPolicy
+            failureNotificationIdentifiersForProfileID:profileID
+                                  candidateIdentifiers:retireCandidates.array]
+        : @[];
+    if (safeSuperseded.count) {
+        [identifiers removeObjectsInArray:safeSuperseded];
+    }
     if (![identifiers containsObject:identifier]) {
         [identifiers addObject:identifier];
     }
     [defaults setObject:identifiers forKey:deliveredKey];
-    [self removeExactBackupNotificationIdentifiers:safeSuperseded
-                                       forProfileID:profileID];
+    if (safeSuperseded.count) {
+        [self removeExactBackupNotificationIdentifiers:safeSuperseded
+                                           forProfileID:profileID];
+    }
+
+    NSTimeInterval issueOriginTimestamp =
+        GDTBackupNotificationTimestamp(decision[@"issueOriginTimestamp"]);
+    if (issueOriginTimestamp > 1) {
+        [self removeBackupNotificationIdentifiers:@[]
+                                     forProfileID:profileID
+                      throughIssueOriginTimestamp:issueOriginTimestamp - 1];
+    }
 }
 
 - (void)enumerateDeliveredBackupNotificationsWithCompletion:
